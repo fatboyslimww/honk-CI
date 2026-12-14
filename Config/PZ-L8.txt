@@ -4,8 +4,8 @@
 # The board files, QSDK NSS patches and the 256 MB pbuf/overlay tuning come
 # from that project (pinned by Scripts/apply-pz-l8.sh).
 #
-# Deliberately minimal: NSS forwarding + WiFi + honk/dae + zram + luci-light.
-# No DPD/eBPF, no smartdns, no homeproxy/passwall/openclash, no Docker.
+# Deliberately minimal: NSS forwarding + WiFi + honk + homeproxy + zram +
+# luci-light. No DPD/eBPF, no smartdns/passwall/openclash, no Docker.
 CONFIG_TARGET_qualcommax=y
 CONFIG_TARGET_qualcommax_ipq50xx=y
 CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_cmcc_pz-l8=y
@@ -36,11 +36,14 @@ CONFIG_PACKAGE_ipq-wifi-cmcc_pz-l8=y
 
 # --- honk / dae -------------------------------------------------------------
 # Stock upstream honk package + upstream core: this is the NSS path, not the
-# x86/RK p1 direct-unspec path. No other proxy plugin is selected.
+# x86/RK p1 direct-unspec path.
 CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
+CONFIG_PACKAGE_luci-app-homeproxy=y
+CONFIG_PACKAGE_sing-box=y
 CONFIG_PACKAGE_v2ray-geoip=y
 CONFIG_PACKAGE_v2ray-geosite=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
 
 # --- compressed swap for the 256 MB board ----------------------------------
 CONFIG_PACKAGE_kmod-zram=y
@@ -57,14 +60,12 @@ CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 # inherit them from an older .config.
 CONFIG_PACKAGE_luci-app-attendedsysupgrade=n
 CONFIG_PACKAGE_luci-app-dockerman=n
-CONFIG_PACKAGE_luci-app-homeproxy=n
 CONFIG_PACKAGE_luci-app-openclash=n
 CONFIG_PACKAGE_luci-app-package-manager=n
 CONFIG_PACKAGE_luci-app-passwall=n
 CONFIG_PACKAGE_luci-app-smartdns=n
 CONFIG_PACKAGE_luci-app-upnp=n
 CONFIG_PACKAGE_luci-app-wol=n
-CONFIG_PACKAGE_homeproxy=n
 CONFIG_PACKAGE_smartdns=n
 
 # --- honk runtime requirements ---------------------------------------------

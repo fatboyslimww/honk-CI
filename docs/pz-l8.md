@@ -32,13 +32,16 @@ The image is intentionally small:
 |---|---|
 | forwarding | `kmod-qca-nss-drv`, `kmod-qca-nss-dp`, `kmod-qca-nss-ecm`, `kmod-qca-ssdk`, `nss-firmware-ipq50xx` |
 | WiFi | `ath11k-firmware-ipq5018-qcn6122`, `ipq-wifi-cmcc_pz-l8` |
-| proxy | `honk`, `luci-app-honk`, `v2ray-geoip`, `v2ray-geosite` |
-| UI | `luci-light` + Bootstrap; no package-manager, Docker, UPnP or extra proxy frontends |
+| proxy | `honk`, `luci-app-honk`, `luci-app-homeproxy` + `sing-box`, `v2ray-geoip`, `v2ray-geosite` |
+| UI | `luci-light` + Bootstrap; no package-manager, Docker or UPnP |
 | memory | `kmod-zram` + `zram-swap`, 64 MiB lzo swap |
 
 There is no `dpd-fastpath`, `einat-ebpf`, `dpdfwd` or `router-*` package in this
 image. Those belong to the X86/ROCKCHIP eBPF dataplane. On PZ-L8 the forwarding
-plane is ECM → NSS and honk uses its stock upstream core.
+plane is ECM → NSS and honk uses its stock upstream core. HomeProxy is installed
+as the sing-box frontend; enable only one transparent-proxy frontend at a time.
+The single 256 MB board carries both frontends, so watch the image size if
+additional packages are enabled.
 
 ## 256 MB memory handling
 

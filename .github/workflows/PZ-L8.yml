@@ -159,6 +159,7 @@ jobs:
           pz_l8_ref       mufeng05/openwrt-cmcc-pz-l8-nss
           pz_l8_commit    ${PZ_L8_REF_COMMIT:-unknown}
           honk_commit     ${HONK_COMMIT:-unknown}
+          homeproxy_commit ${HOMEPROXY_COMMIT:-unknown}
           geo_commit      ${V2RAY_GEODATA_COMMIT:-unknown}
           target          qualcommax/ipq50xx
           kernel          ${KVER:-unknown}
@@ -226,7 +227,8 @@ jobs:
 
             源码：openwrt/openwrt `${{ env.OPENWRT_REF }}`
             板级与 NSS 支持：`mufeng05/openwrt-cmcc-pz-l8-nss` @ `${{ env.PZ_L8_REF_COMMIT }}`
-            代理：honk（上游 stock core，aarch64）+ luci-app-honk
+            代理：honk（上游 stock core，aarch64）+ luci-app-honk；
+                  HomeProxy + sing-box（honk/HomeProxy 二选一启用）
             转发：Qualcomm NSS / ECM（硬件卸载）
             内存：256 MB 板级 pbuf 调优 + 64 MiB zram 压缩 swap
 

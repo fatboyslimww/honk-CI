@@ -1,25 +1,35 @@
 # Upstream model: no fork to merge
 
-Last updated: 2026-10-28
+Last updated: 2026-12-14
 
 ## Short answer
 
-The firmware is built **from upstream, unmodified**:
+The firmware is built **from upstream, unmodified** for the regular targets:
 
 ```
 VIKINGYFY/immortalwrt@owrt   (PPE / eBPF / MediaTek images)
 VIKINGYFY/immortalwrt@main   (Qualcomm NSS-firmware images)
 ```
 
-cloned fresh in every build (`WRT_REPO` in the workflow). There is no branch of
-ours in that repository to keep in sync, and therefore no upstream merge.
+Two NSS targets cannot use that tree and pin their own board-support sources:
+
+```
+openwrt/openwrt@v25.12.5 + mufeng05/openwrt-cmcc-pz-l8-nss   (PZ-L8)
+FlyFish-go/H3C-Magic-NSS@h3c-magic                           (H3C HW-B + NX54)
+```
+
+The regular firmware is cloned fresh in every build (`WRT_REPO` in the
+workflow); the two exceptions above are pinned external trees. There is no
+branch of ours in any of those repositories to keep in sync, and therefore no
+upstream merge.
 
 What this repository contributes is **additive**, plus a few scripted edits:
 
 | Kind | Where | Merge burden |
 |---|---|---|
 | eBPF datapath packages (8 dirs) | this repo, `ebpf/` | none - upstream has no such packages; copied into `package/` at build time |
-| Third-party packages (aurora, honk, v2ray-geodata, partexp) | cloned in `Scripts/Packages.sh` | none |
+| Third-party packages (aurora, honk, homeproxy, v2ray-geodata, partexp) | cloned in `Scripts/Packages.sh`; PZ-L8/H3C pin homeproxy in their apply scripts | none for WRT-CORE; bump the pin for PZ-L8/H3C |
+| H3C Magic NSS board tree (stmmac + NSS, H3C FIT/web upgrade) | pinned `FlyFish-go/H3C-Magic-NSS@h3c-magic` clone | bump the pin in `Scripts/apply-h3c-magic.sh` and re-run `Scripts/verify-h3c-magic-config.sh` |
 | Edits to upstream files (x86 GPU trim, firewall4 offload default, target.mk, dnsmasq/odhcpd handover) | `Scripts/Handles.sh`, `Scripts/Settings.sh` | pattern-anchored `sed`, checked by `Scripts/upstream-check.sh` |
 | Build config | `Config/{X86,ROCKCHIP,GENERAL,...}.txt` | none; they are `.config` fragments, not source |
 
@@ -62,6 +72,9 @@ bump the pin, fix the anchor, run the job.
 4. Build pipelines (`EBPF-WRT-ALL`, `QCA-PPE`, `QCA-NSS`, `MTK-ALL`) always
    clone upstream HEAD, so an upstream change is picked up by the next build.
    Each release's `provenance-<CONFIG>.txt` records the exact commit.
+5. `H3C-MAGIC-NSS` is pinned separately: bump `H3C_COMMIT` in both
+   `.github/workflows/H3C-MAGIC-NSS.yml` and `Scripts/apply-h3c-magic.sh`,
+   then re-run the config-only job before the next image build.
 
 ## What "our source" means now
 

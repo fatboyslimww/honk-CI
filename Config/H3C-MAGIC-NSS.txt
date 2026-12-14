@@ -1,0 +1,89 @@
+# H3C Magic NSS: IPQ5018 + stmmac/NSS, HW-B and NX54 only.
+#
+# The board support, DTS, NSS stack and flash layout come from
+# FlyFish-go/H3C-Magic-NSS at the pinned commit used by
+# Scripts/apply-h3c-magic.sh. This fragment only selects the two devices we
+# build and adds this repository's honk + zram package set.
+CONFIG_TARGET_qualcommax=y
+CONFIG_TARGET_qualcommax_ipq50xx=y
+CONFIG_TARGET_MULTI_PROFILE=y
+# DEVICE_PACKAGES of each board are only kept with per-device rootfs.
+CONFIG_TARGET_PER_DEVICE_ROOTFS=y
+
+# HW-B = h3c_magic-rc3000-v1 (256 MB), NX54 = h3c_magic-nx54 (512 MB).
+CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-rc3000-v1=y
+CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-nx54=y
+
+# Match upstream's "h3c" group: NSS LOW profile and firmware 12.2-156.
+# 12.5-210 leaks host payload buffers on these boards with high-retry Wi-Fi
+# clients (kuncy7/openwrt-nss-edma#64).
+CONFIG_NSS_MEM_PROFILE_LOW=y
+CONFIG_NSS_FIRMWARE_VERSION_12_2=y
+CONFIG_PACKAGE_nss-tools-dwmac=y
+CONFIG_PACKAGE_nss-firmware=y
+CONFIG_NSS_DRV_VLAN_ENABLE=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-netlink=y
+CONFIG_PACKAGE_nssinfo=y
+CONFIG_PACKAGE_libnl-nss=y
+
+# ath11k NSS offload.
+CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y
+CONFIG_ATH11K_NSS_SUPPORT=y
+CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y
+CONFIG_NSS_DRV_WIFI_EXT_VDEV_ENABLE=y
+
+# Daily-use image: upstream H3C defaults, Chinese LuCI, NSS/port counters.
+CONFIG_PACKAGE_h3c-magic-defaults=y
+CONFIG_PACKAGE_luci=y
+CONFIG_PACKAGE_luci-theme-aurora=y
+CONFIG_LUCI_LANG_zh_Hans=y
+CONFIG_PACKAGE_luci-app-nss=y
+CONFIG_PACKAGE_luci-app-h3c-ports=y
+CONFIG_PACKAGE_wpad-basic-mbedtls=y
+
+# Honk + HomeProxy are both installed; enable only one transparent-proxy
+# frontend at a time. Scripts/apply-h3c-magic.sh patches v2ray-geoip to the
+# much smaller geoip-only-cn-private.dat: the H3C rootfs slots are 40 MiB
+# (HW-B) and 45.25 MiB (NX54), and the full global geoip.dat is 23 MiB alone.
+CONFIG_PACKAGE_honk=y
+CONFIG_PACKAGE_luci-app-honk=y
+CONFIG_PACKAGE_luci-app-homeproxy=y
+CONFIG_PACKAGE_sing-box=y
+CONFIG_PACKAGE_v2ray-geoip=y
+CONFIG_PACKAGE_v2ray-geosite=y
+CONFIG_PACKAGE_kmod-nft-tproxy=y
+
+# Honk runtime: TC/eBPF, NFQUEUE cleanup, veth, BTF.
+CONFIG_PACKAGE_kmod-nft-queue=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-bpf=y
+CONFIG_PACKAGE_kmod-veth=y
+CONFIG_KERNEL_BPF_EVENTS=y
+CONFIG_KERNEL_CGROUP_BPF=y
+CONFIG_KERNEL_DEBUG_INFO=y
+CONFIG_KERNEL_DEBUG_INFO_BTF=y
+# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+CONFIG_KERNEL_XDP_SOCKETS=y
+
+# 256 MB safety net and TUN for Tailscale/OpenVPN-style use.
+CONFIG_PACKAGE_kmod-zram=y
+CONFIG_PACKAGE_zram-swap=y
+CONFIG_PACKAGE_kmod-tun=y
+
+# Small diagnostics used by the board support and bug reports.
+CONFIG_PACKAGE_ip-full=y
+CONFIG_PACKAGE_dumpimage=y
+
+# Keep the image lean. These are explicit so an incremental .config cannot
+# inherit a larger package set from a previous build.
+CONFIG_PACKAGE_luci-app-upnp=n
+CONFIG_PACKAGE_luci-app-ddns=n
+CONFIG_PACKAGE_luci-app-wol=n
+CONFIG_PACKAGE_luci-app-ttyd=n
+CONFIG_PACKAGE_luci-app-sqm=n
+CONFIG_PACKAGE_luci-proto-wireguard=n
+CONFIG_PACKAGE_luci-app-openclash=n
+CONFIG_PACKAGE_luci-app-passwall=n
+CONFIG_PACKAGE_h3c-update=n
+CONFIG_PACKAGE_luci-app-h3c-update=n

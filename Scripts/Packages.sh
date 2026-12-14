@@ -6,15 +6,16 @@
 #  第三方包引入 —— 单基线裁剪版
 # =============================================================================
 #  原脚本从 ~25 个第三方仓库拉插件。实测（对照 ref-X86.manifest / ref-ROCKCHIP.manifest）
-#  真正进入固件的只有 5 个：
+#  真正进入固件的只有 6 个：
 #
 #      aurora           -> luci-theme-aurora / luci-i18n-aurora-*      （默认主题）
 #      aurora-config    -> luci-app-aurora-config                       （主题配置页）
 #      honk             -> honk / luci-app-honk / doona                 （透明代理，本项目的核心）
+#      homeproxy        -> luci-app-homeproxy                           （sing-box 代理前端）
 #      v2ray-geodata    -> v2ray-geoip / v2ray-geosite                  （honk 需要的地域数据）
 #      partexp          -> luci-app-partexp                             （分区扩容，x86 装机要用）
 #
-#  其余 homeproxy/passwall/openclash/momo/nikki/tailscale/ddns-go/diskman/
+#  其余 passwall/openclash/momo/nikki/tailscale/ddns-go/diskman/
 #  easytier/mosdns/netspeedtest/netwizard/openlist/qbittorrent/qmodem/
 #  quickfile/timecontrol/viking/vnt/argon/kucat 在基线的软件清单里**全部不存在**，
 #  删除后不影响任何已选中的包。保留它们只会让每次 CI 多克隆十几 MB 的垃圾、
@@ -81,6 +82,10 @@ UPDATE_PACKAGE "vantage" "anothaDev/luci-theme-vantage" "v1.0.12"
 # X86/ROCKCHIP the source patch (patches/honk/honk-x86rk.patch) and the p1 core
 # are applied below. IPQ/MTK keep the stock upstream package and core.
 UPDATE_PACKAGE "honk" "kenzok8/openwrt-honk" "main" "pkg"
+
+# HomeProxy: the sing-box-based LuCI frontend. Selected in every Config/*.txt;
+# the runtime `sing-box` package comes from the normal packages feed.
+UPDATE_PACKAGE "homeproxy" "immortalwrt/homeproxy" "master"
 
 # X86/ROCKCHIP: patch the freshly cloned upstream source and point the Makefile
 # at the p1 core built by .github/workflows/HONK-CORE.yml. Both are anchored; a

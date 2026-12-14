@@ -1,6 +1,9 @@
 # Honk 透明代理核心 + LuCI/Doona
 CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
+# HomeProxy（sing-box）代理前端：所有设备都带，和 honk 二选一启用。
+CONFIG_PACKAGE_luci-app-homeproxy=y
+CONFIG_PACKAGE_sing-box=y
 # --- DPD-FW P5：插件 + 状态页（Vantage 首页仍只放加速芯片） ---
 CONFIG_PACKAGE_dpd-honk=y
 CONFIG_PACKAGE_dpd-observe=y
@@ -145,9 +148,10 @@ CONFIG_PACKAGE_kmod-nft-netdev=y
 # CONFIG_PACKAGE_kmod-nft-offload is not set
 # #23：honk 的 NFQUEUE 模式在打包层关掉了（docs/honk-nfqueue-trim.md），
 # honk/Makefile 里那条 +kmod-nft-queue 也摘了。这一行是当初跟着它一起加进来的，
-# 现在一并去掉 —— 查过全镜像没有别的使用者（homeproxy/snort3/ua2f/
-# etherwake-nfqueue 都不在清单里），内核里 nft-queue 是独立的 KernelPackage，
-# 没有别的 kmod 依赖它。verify-packages.sh 已把它放进禁用清单。
+# 现在一并去掉 —— HomeProxy 只用 kmod-nft-tproxy（已在下面选中），不需要
+# nft-queue；snort3/ua2f/etherwake-nfqueue 也不在清单里。内核里 nft-queue
+# 是独立的 KernelPackage，没有别的 kmod 依赖它。verify-packages.sh 已把它
+# 放进禁用清单。
 CONFIG_PACKAGE_kmod-nft-socket=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 CONFIG_PACKAGE_kmod-nft-xfrm=y

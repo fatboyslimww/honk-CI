@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 kwrum1
 #
-# Auto-Clean: the twice-weekly housekeeping run, and the thing that starts the builds.
+# Auto-Clean: the twice-weekly build trigger, with release/artifact housekeeping
+# every two weeks.
 #
-# Upstream's model, kept on purpose: one scheduled run removes the previous
-# images, tags, artifacts and run history, and every build pipeline is
-# triggered by its completion (`workflow_run`). That keeps only the latest batch of
-# output and gives the whole matrix a single start time, instead of six
-# independent crons that can overlap on a shared runner quota.
+# Upstream's model, kept on purpose: scheduled runs are what start every build
+# pipeline via `workflow_run`, so the whole matrix has a single start time
+# instead of six independent crons that can overlap on a shared runner quota.
+#
+# Cleanup cadence is separate from build cadence: the Monday UTC run of every
+# other epoch week removes the previous releases, tags, artifacts and run
+# history (every 14 days). The other scheduled run only triggers the
+# build matrix. A manual dispatch forces a cleanup immediately.
 #
 # Start time: Monday and Thursday 20:00 UTC = Tuesday and Friday 04:00
 # Asia/Shanghai, twice a week.
@@ -40,7 +44,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Decide cleanup cadence
+        id: cleanup-gate
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            due=true
+            reason="manual dispatch"
+          else
+            weekday=$(date -u +%u)
+            epoch_week=$(( $(date -u +%s) / 604800 ))
+            # The cron runs Monday and Thursday 20:00 UTC. Only the Monday run
+            # of every other 604800-second epoch week is a cleanup run, so the
+            # release purge happens exactly 14 days apart.
+            if [ "$weekday" = "1" ] && [ $((epoch_week % 2)) -eq 0 ]; then
+              due=true
+              reason="biweekly Monday window"
+            else
+              due=false
+              reason="build-only run; cleanup is on the next biweekly window"
+            fi
+          fi
+
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          echo "cleanup due: $due ($reason)"
+
       - name: Delete old Releases, Tags and Workflow runs
+        if: steps.cleanup-gate.outputs.due == 'true'
         uses: ophub/delete-releases-workflows@main
         with:
           gh_token: ${{ secrets.GITHUB_TOKEN }}
@@ -57,8 +89,9 @@ jobs:
 
       # The action above does not touch artifacts. They are the largest thing
       # an image build leaves behind (build reports, provenance, per-target
-      # uploads), so a full wipe on every scheduled run keeps the repository clean.
+      # uploads), so the biweekly purge keeps the repository from filling up.
       - name: Delete all workflow artifacts
+        if: steps.cleanup-gate.outputs.due == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

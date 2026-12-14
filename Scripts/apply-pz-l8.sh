@@ -9,6 +9,7 @@
 # this script adds what this repository needs:
 #
 #   * honk + luci-app-honk (upstream kenzok8 packages, stock NSS core)
+#   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
 #   * v2ray-geoip / v2ray-geosite, honk's geo data dependencies
 #   * a small zram swap default for the 256 MB board
 #   * Config/PZ-L8.txt, instead of the reference project's larger package set
@@ -40,6 +41,8 @@ PZ_REF_COMMIT=788ef90a59c9e1009507ba2d577738b71f9a1951
 OPENWRT_EXPECTED_COMMIT=f0a60eee2fe051741c643ea6118718aae1ef17fb
 HONK_REPO=https://github.com/kenzok8/openwrt-honk.git
 HONK_COMMIT=2bfaed128096695dab1b4cb8bd2f700e0e9912e8
+HOMEPROXY_REPO=https://github.com/immortalwrt/homeproxy.git
+HOMEPROXY_COMMIT=fadaa676104f59ff6ace480a780a258d846d0aec
 WALL_REPO=https://github.com/kenzok8/wall.git
 WALL_COMMIT=6826d40fbd3c9cc42ec59143dc8261a748033ffe
 
@@ -86,6 +89,7 @@ fetch_pinned() {
 say "== PZ-L8: fetching pinned reference trees =="
 fetch_pinned "$PZ_REF_REPO" "$PZ_REF_COMMIT" "$REF_DIR" "mufeng05/openwrt-cmcc-pz-l8-nss"
 fetch_pinned "$HONK_REPO" "$HONK_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-honk" "kenzok8/openwrt-honk"
+fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-homeproxy" "immortalwrt/homeproxy"
 fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-wall" "kenzok8/wall"
 
 say "== PZ-L8: applying the reference NSS tree =="
@@ -122,11 +126,13 @@ if [ -f "$WIFI_UCI" ]; then
 		"$WIFI_UCI"
 fi
 
-say "== PZ-L8: installing honk and geo data packages =="
+say "== PZ-L8: installing honk, HomeProxy and geo data packages =="
 install -d "$TREE/package/honk" "$TREE/package/luci-app-honk" \
-	"$TREE/package/v2ray-geodata"
+	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
 cp -a "$GITHUB_WORKSPACE/.pz-l8-honk/honk/." "$TREE/package/honk/"
 cp -a "$GITHUB_WORKSPACE/.pz-l8-honk/luci-app-honk/." "$TREE/package/luci-app-honk/"
+find "$GITHUB_WORKSPACE/.pz-l8-homeproxy" -mindepth 1 -maxdepth 1 \
+	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 cp -a "$GITHUB_WORKSPACE/.pz-l8-wall/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
 
 say "== PZ-L8: resolving the minimal config =="
@@ -148,6 +154,8 @@ pz_l8_ref      mufeng05/openwrt-cmcc-pz-l8-nss
 pz_l8_commit   $PZ_REF_COMMIT
 honk           kenzok8/openwrt-honk
 honk_commit    $HONK_COMMIT
+homeproxy      immortalwrt/homeproxy
+homeproxy_commit $HOMEPROXY_COMMIT
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 EOF
@@ -156,6 +164,7 @@ if [ -n "${GITHUB_ENV:-}" ]; then
 	{
 		echo "PZ_L8_REF_COMMIT=$PZ_REF_COMMIT"
 		echo "HONK_COMMIT=$HONK_COMMIT"
+		echo "HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
 		echo "V2RAY_GEODATA_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi

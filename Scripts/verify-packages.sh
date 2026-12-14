@@ -36,8 +36,11 @@ has_pkg() { printf '%s\n' "$PKGS" | grep -qx "$1"; }
 REQUIRED="
 honk
 luci-app-honk
+luci-app-homeproxy
+sing-box
 v2ray-geoip
 v2ray-geosite
+kmod-nft-tproxy
 dpd-fastpath
 tc-bpf
 bpftool-minimal
@@ -88,9 +91,9 @@ kmod-sched-core
 kmod-sched-bpf
 # kmod-nft-queue 曾经在这里：honk 依赖它拉进来。 #23 把 honk 打包层的 NFQUEUE
 # 关掉（见 docs/honk-nfqueue-trim.md）并摘掉了那条 DEPENDS，所以它应当从镜像里
-# 彻底消失 —— 因此现在它待在下面的禁用清单里。查过了：镜像里没有第二个包需要它
-# （homeproxy / snort3 / ua2f / etherwake-nfqueue 都不在），内核里 nft-queue 也是
-# 独立的 KernelPackage，没有别的 kmod 依赖它。
+# 彻底消失 —— 因此现在它待在下面的禁用清单里。HomeProxy 只需要
+# kmod-nft-tproxy；snort3 / ua2f / etherwake-nfqueue 都不在镜像里。内核里
+# nft-queue 也是独立的 KernelPackage，没有别的 kmod 依赖它。
 kmod-veth
 kmod-wireguard
 wireguard-tools

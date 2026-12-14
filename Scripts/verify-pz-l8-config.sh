@@ -31,8 +31,11 @@ for sym in \
 	CONFIG_PACKAGE_ipq-wifi-cmcc_pz-l8 \
 	CONFIG_PACKAGE_honk \
 	CONFIG_PACKAGE_luci-app-honk \
+	CONFIG_PACKAGE_luci-app-homeproxy \
+	CONFIG_PACKAGE_sing-box \
 	CONFIG_PACKAGE_v2ray-geoip \
 	CONFIG_PACKAGE_v2ray-geosite \
+	CONFIG_PACKAGE_kmod-nft-tproxy \
 	CONFIG_PACKAGE_kmod-zram \
 	CONFIG_PACKAGE_zram-swap \
 	CONFIG_PACKAGE_luci-light \
@@ -55,4 +58,4 @@ done
 	exit 1
 }
 
-echo "verify-pz-l8: NSS + honk + zram config OK"
+echo "verify-pz-l8: NSS + honk + homeproxy + zram config OK"

@@ -1,0 +1,79 @@
+# H3C Magic NSS: HW-B and NX54
+
+Last updated: 2026-12-14
+
+## Scope
+
+This pipeline builds only two devices from the H3C Magic NSS tree:
+
+| Hardware | Device name | RAM | Image slot |
+|---|---|---|---|
+| HW-B | `h3c_magic-rc3000-v1` | 256 MB | 40 MiB |
+| NX54 | `h3c_magic-nx54` | 512 MB | 45.25 MiB |
+
+HW-A (`rc3000-v2`), HW-C (`rc3000-v3`), HW-D (`nx30`) and the other boards in
+`FlyFish-go/H3C-Magic-NSS` are intentionally not selected.
+
+## Why this is a separate pipeline
+
+The H3C board support is not a small patch on `VIKINGYFY/immortalwrt`. It uses
+the upstream `stmmac` Ethernet driver with the IPQ5018 NSS firmware, the H3C
+FIT/web-upgrade image builders, the H3C two-slot flash layout and the
+`kuncy7/nss-packages` feed. That is a different dataplane from the QSDK
+`qca-nss-dp` / `qca-ssdk` stack used by the existing QCA-NSS images.
+
+The repository therefore follows the PZ-L8 model:
+
+```
+FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
+  + Config/H3C-MAGIC-NSS.txt
+  + honk / luci-app-honk
+  + luci-app-homeproxy + sing-box
+  + v2ray-geoip / v2ray-geosite (geoip reduced to CN/private)
+  + zram-swap
+```
+
+`Scripts/apply-h3c-magic.sh` verifies the source commit, installs the packages,
+patches the geoip dataset and writes the final `.config`. There is no long-lived
+copy of the H3C tree in this repository.
+
+## Package choices
+
+- NSS LOW memory profile and firmware `12.2-156`, matching upstream's `h3c`
+  group. Firmware 12.5-210 leaks host payload buffers on these boards with
+  high-retry Wi-Fi clients.
+- `h3c-magic-defaults`, Chinese LuCI, Aurora, `luci-app-nss` and
+  `luci-app-h3c-ports` come from the pinned H3C tree.
+- `honk` + `luci-app-honk` come from `kenzok8/openwrt-honk`.
+- `luci-app-homeproxy` comes from `immortalwrt/homeproxy`; its runtime
+  `sing-box` package comes from the H3C tree's normal packages feed. Both honk
+  and HomeProxy are installed, but only one transparent-proxy frontend should
+  be enabled at a time. The HW-B rootfs slot is only 40 MiB; if image assembly
+  reports an overflow, switch the constrained build to `sing-box-tiny` or drop
+  one of the two frontends.
+- `v2ray-geoip` is patched to install `geoip-only-cn-private.dat` as
+  `/usr/share/v2ray/geoip.dat`. The full global file is 23 MiB; the shipped
+  honk rules only ask for `geoip:cn`, so the smaller subset saves the image
+  slot for `honk-core`.
+- `zram-swap` (64 MiB, lzo) is kept as an OOM safety net. It is not a substitute
+  for RAM on the 256 MB HW-B.
+
+## Flashing
+
+Follow the upstream H3C-Magic-NSS instructions:
+
+- HW-B requires `FlyFish-go/IPQ50XX-Uboot` and a spare system slot.
+- NX54 can be installed from the stock web UI with `factory-nx54.bin`, or from
+  the NX54 test U-Boot rescue page with `factory.ubi`.
+- Keep the other system slot with the stock firmware until the new image has
+  been validated.
+
+The default LAN address is `192.168.10.1`. This repository's build sets the
+Wi-Fi SSID/key from the workflow (`WRT_SSID` / `WRT_WORD`), while the upstream
+U-Boot environment overrides still take precedence.
+
+## CI trigger
+
+`H3C-MAGIC-NSS.yml` is deliberately **manual-only** at first. Do not add the
+`Auto-Clean` `workflow_run` trigger until the first image has been validated on
+real HW-B and NX54 hardware.
