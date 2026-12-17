@@ -1,8 +1,8 @@
 diff --git a/honk/files/90-honk-boot b/honk/files/90-honk-boot
-index 3ce34cd..e95c515 100644
+index a999f39..1546cb1 100644
 --- a/honk/files/90-honk-boot
 +++ b/honk/files/90-honk-boot
-@@ -3,9 +3,58 @@
+@@ -3,6 +3,54 @@
  # 不再提供单独的 boot_enabled 开关。
  /etc/init.d/honk enable
  
@@ -54,18 +54,14 @@ index 3ce34cd..e95c515 100644
 +	[ -f "$f" ] && sed -i 's/nfqueue_enable: true/nfqueue_enable: false/g' "$f"
 +done
 +
- # 配置模式已取消：只清遗留键，活动配置与启停状态一概不动。
- legacy_mode=$(uci -q get honk.main.config_mode 2>/dev/null)
- if [ -n "$legacy_mode" ]; then
- 	uci -q delete honk.main.config_mode && uci -q commit honk
- fi
-+
- exit 0
+ # 清理已废弃的遗留 UCI 键，活动配置与启停状态一概不动。
+ uci_dirty=0
+ for legacy_key in config_mode dial_mode; do
 diff --git a/honk/files/config.dae b/honk/files/config.dae
-index 8785c6f03bedccb37cc742595799771d556f87da..ce863bc63cc6d1871aff4b9e244cda87eb61900c 100644
+index c629914..0a0b9db 100644
 --- a/honk/files/config.dae
 +++ b/honk/files/config.dae
-@@ -47,35 +47,33 @@ experimental {
+@@ -55,35 +55,33 @@ assets {
  group {
      proxy {
          policy: min_moving_avg
@@ -91,10 +87,7 @@ index 8785c6f03bedccb37cc742595799771d556f87da..ce863bc63cc6d1871aff4b9e244cda87
      }
      routing {
          request {
-+            qname(suffix: lan) -> default
-+            qname(suffix: local) -> default
 -            qname(geosite: private) -> local
-+            qname(geosite: private) -> asis
 -            qname(geosite: cn) -> default
 -            fallback: remote
 -        }
@@ -104,6 +97,9 @@ index 8785c6f03bedccb37cc742595799771d556f87da..ce863bc63cc6d1871aff4b9e244cda87
 -            qname(geosite: private) -> accept
 -            ip(geoip: cn) -> accept
 -            fallback: remote
++            qname(suffix: lan) -> default
++            qname(suffix: local) -> default
++            qname(geosite: private) -> asis
 +            fallback: default
          }
      }
@@ -116,10 +112,10 @@ index 8785c6f03bedccb37cc742595799771d556f87da..ce863bc63cc6d1871aff4b9e244cda87
      # 其它代理核心和 DNS 守护进程的出站不能再被抓一次，否则成环。
      pname(AdGuardHome, mosdns, mihomo, sing-box, clash, frpc, xray, v2ray) -> direct(must)
 diff --git a/honk/files/control.sh b/honk/files/control.sh
-index 3e3feb2..52d6914 100755
+index d6f7852..f7ec4d9 100755
 --- a/honk/files/control.sh
 +++ b/honk/files/control.sh
-@@ -1326,6 +1326,30 @@ panel_managed_system() {
+@@ -1570,6 +1570,30 @@ panel_managed_system() {
  	return 1
  }
  
@@ -150,7 +146,7 @@ index 3e3feb2..52d6914 100755
  case "$1" in
  	check)
  		preflight
-@@ -1367,8 +1391,11 @@ case "$1" in
+@@ -1611,8 +1635,11 @@ case "$1" in
  	recover)
  		recover
  		;;
@@ -180,15 +176,15 @@ index 0000000..0344779
 +owns the LAN TCX, because its direct exits return TC_ACT_OK and the classic chain
 +is never reached.
 diff --git a/honk/files/honk.init b/honk/files/honk.init
-index 1db7625..251588d 100755
+index ac8d29c..8bf2707 100755
 --- a/honk/files/honk.init
 +++ b/honk/files/honk.init
-@@ -17,6 +17,14 @@ boot() {
+@@ -33,6 +33,14 @@ boot() {
  
  start_service() {
- 	local enabled initialized config_file ready_token ready_hash ready_runtime ready_api_enabled ready_api_listen ready_clash_api_listen ready_clash_api_secret_set old_ready_token
+ 	local enabled config_file ready_token ready_hash ready_runtime ready_api_enabled ready_api_listen ready_clash_api_listen ready_clash_api_secret_set old_ready_token drain_i
 +	# 掉电或 UI 任务被杀会留下 /etc/.honk-maintenance/journal。必须在
-+	# enabled/initialized 判断之前收尾：中断的 restore/reset 可能把 enabled 写回 0，
++	# enabled 判断之前收尾：中断的 restore/reset 可能把 enabled 写回 0，
 +	# 那样服务永远起不来，状态页也就一直卡在“需要恢复系统”。
 +	if ! "$HONK_CONTROL" auto-recover >/dev/null 2>&1; then
 +		if [ -e /etc/.honk-maintenance/journal ] || [ -L /etc/.honk-maintenance/journal ]; then
@@ -197,12 +193,12 @@ index 1db7625..251588d 100755
 +	fi
  	config_load honk
  	config_get_bool enabled main enabled 0
- 	config_get_bool initialized main initialized 0
+ 	[ "$enabled" -eq 1 ] || {
 diff --git a/honk/files/maintenance.sh b/honk/files/maintenance.sh
-index 0b6adee..2ae4dae 100755
+index 9c87252..fce8e86 100755
 --- a/honk/files/maintenance.sh
 +++ b/honk/files/maintenance.sh
-@@ -107,8 +107,14 @@ issue_capability() {
+@@ -108,8 +108,14 @@ issue_capability() {
  	chmod 0600 "$cap_tmp" || { rm -f "$cap_tmp"; return 1; }
  	mv -f "$cap_tmp" "$CAPABILITY" || { rm -f "$cap_tmp"; return 1; }
  	export HONK_MAINT_CAP=$cap_nonce
@@ -219,7 +215,7 @@ index 0b6adee..2ae4dae 100755
  	unset HONK_MAINT_CAP
  	return "$cap_start_rc"
  }
-@@ -126,7 +132,7 @@ stop_managed() {
+@@ -127,7 +133,7 @@ stop_managed() {
  restore_running() {
  	if [ "$old_running" != 1 ]; then service_stopped=0; return 0; fi
  	foreign_core_running && return 1
@@ -228,7 +224,7 @@ index 0b6adee..2ae4dae 100755
  	service_stopped=0
  }
  
-@@ -191,6 +197,13 @@ journal_value() {
+@@ -192,6 +198,13 @@ journal_value() {
  	sed -n "s/^$1=//p" "$JOURNAL" 2>/dev/null
  }
  
@@ -242,7 +238,7 @@ index 0b6adee..2ae4dae 100755
  recover_transaction() {
  	[ -e "$TXN_DIR" ] || { journal_active=0; return 0; }
  	[ -d "$TXN_DIR" ] && [ ! -L "$TXN_DIR" ] && [ -f "$JOURNAL" ] && [ ! -L "$JOURNAL" ] || return 1
-@@ -221,7 +234,7 @@ recover_transaction() {
+@@ -222,7 +235,7 @@ recover_transaction() {
  		journal_active=0
  		swap_started=0
  		if [ "$journal_operation" = backup ] && [ "$old_running" = 1 ]; then
@@ -251,7 +247,7 @@ index 0b6adee..2ae4dae 100755
  		fi
  		service_stopped=0
  		return 0
-@@ -252,7 +265,7 @@ recover_transaction() {
+@@ -253,7 +266,7 @@ recover_transaction() {
  				# A backup never changes the live tree; clear its journal before normal startup.
  				rm -rf "$TXN_DIR" || return 1
  				journal_active=0
@@ -285,10 +281,10 @@ index e85a994..66304e0 100644
          allow_anonymous_loopback: false
          config_write: true
 diff --git a/luci-app-honk/root/usr/libexec/rpcd/honk b/luci-app-honk/root/usr/libexec/rpcd/honk
-index 8035e2f..5664291 100755
+index 3cdd637..9155799 100755
 --- a/luci-app-honk/root/usr/libexec/rpcd/honk
 +++ b/luci-app-honk/root/usr/libexec/rpcd/honk
-@@ -1098,6 +1098,12 @@ is_managed_core() {
+@@ -1206,6 +1206,12 @@ is_managed_core() {
  
  begin_mutation() {
  	if [ -e /etc/.honk-update/journal ] || [ -L /etc/.honk-update/journal ]; then emit_result false update_recovery_required; exit 1; fi
