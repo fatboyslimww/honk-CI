@@ -8,6 +8,7 @@ Last updated: 2026-12-14
 |---|---|---|
 | Firmware | `VIKINGYFY/immortalwrt` | the upstream tree, unchanged. Branch decides the flavour (see below). |
 | eBPF datapath | **this repository, `ebpf/`** | copied into `wrt/package/ebpf/` by `Scripts/Packages.sh`, for X86/ROCKCHIP only. |
+| DPD source snapshot | `kwrum1/dpd-fw@c81b416db40b` (pinned) | `Scripts/Fetch-DPD.sh` copies `packaging/{router-dataplane,dpdfwd}/{src,files}`. This is the last `arm` snapshot compatible with the legacy TC/eBPF Makefiles; newer `arm` switched to `kmod-dpd-kmod`/`dpd-ctl`. |
 | Board additions | **this repository, `device/nsy-g68-plus/`** | kernel/U-Boot DTS, defconfig and the 913 dwmac-rk patch, plus anchored `02_network` interface/MAC cases, copied into the cloned tree by `Scripts/apply-nsy-g68.sh` (ROCKCHIP only). |
 | PZ-L8 NSS board tree | `mufeng05/openwrt-cmcc-pz-l8-nss` (pinned) | `Scripts/apply-pz-l8.sh` applies that project's `setup.sh` to `openwrt/openwrt@v25.12.5`, then installs this repository's minimal honk/zram config. |
 | H3C Magic NSS board tree | `FlyFish-go/H3C-Magic-NSS@h3c-magic` (pinned) | Full OpenWrt main + `stmmac`/NSS tree. `Scripts/apply-h3c-magic.sh` verifies the pinned commit, installs honk + geo data, reduces geoip to CN/private and writes the two-device config. |
@@ -53,7 +54,7 @@ hardware validation):
 
 | Workflow | When | What |
 |---|---|---|
-| `Auto-Clean` | twice a week, Monday and Thursday 20:00 UTC (Tuesday and Friday 04:00 Beijing), or manual | trigger the regular build pipelines; delete releases/tags/artifacts/runs only on the Monday run of every other epoch week (every 14 days). Manual dispatch forces cleanup |
+| `Auto-Clean` | twice a week, Monday and Thursday 20:00 UTC (Tuesday and Friday 04:00 Beijing), or manual | trigger the regular build pipelines; delete releases/tags/artifacts/runs only inside the 48-hour window after each anchored 14-day boundary. Manual dispatch forces cleanup |
 | `Cache-Clean` | Sundays 20:00 UTC, or manual | `gh cache delete --all` |
 | `EBPF-WRT-ALL` / `ROCKCHIP` / `QCA-PPE` / `QCA-NSS` / `MTK-ALL` / `RASPBERRYPI` / `PZ-L8` | on `Auto-Clean` completion, or manual | the images |
 | `H3C-MAGIC-NSS` | manual only until hardware validation | HW-B + NX54 images |

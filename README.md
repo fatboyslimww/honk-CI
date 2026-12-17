@@ -64,7 +64,7 @@ IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：上游 `kmod-ath12k` 的�
 
 | 方式 | 行为 |
 |---|---|
-| 定时 | `Auto-Clean` 每周二、周五 04:00（北京时间）触发常规构建（含 `PZ-L8`；暂不含 `H3C-MAGIC-NSS`）。其中每两周一次（隔周的周二 04:00 窗口）同时清空旧 release/tag/artifacts/运行记录；其余定时运行只构建、不清理 |
+| 定时 | `Auto-Clean` 每周二、周五 04:00（北京时间）触发常规构建（含 `PZ-L8`；暂不含 `H3C-MAGIC-NSS`）。每两周一次的 48 小时清理窗口内会同时清空旧 release/tag/artifacts/运行记录；其余定时运行只构建、不清理 |
 | 手动 | Actions → 选工作流 → Run workflow；`WRT-TEST` 可只出配置（`TEST=true`） |
 | 手动（暂定） | Actions → `H3C-MAGIC-NSS` → Run workflow；验证通过后再接入 `Auto-Clean` |
 | 检查类 CI | 全部在 `kwrum1/dpd-fw`：`ci`（编译 BPF/dpdctl）、`upstream`（补丁锚点）、`sdk`（出四个 apk）、`einat`、`honk-core` |
@@ -91,5 +91,8 @@ Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-h3c-magic.sh
   来自各源码树的 packages feed。
 - einat：二进制来自 `kwrum1/dpd-fw` 的 `einat-p2` release，哈希写死在
   `ebpf/einat-ebpf/Makefile`；返回码/回归由 dpd-fw 的 `einat` 工作流保证。
+- DPD 数据面源码由 `Scripts/Fetch-DPD.sh` 固定到 `c81b416db40b`：这是
+  `dpd-fw` 切到 `kmod-dpd-kmod` / `dpd-ctl` 之前最后一个与当前 TC/eBPF
+  Makefile 兼容的 `arm` 快照；迁移数据面之前不要把 `DPD_REF` 改回 `arm`。
 - 构建缓存包含 `.ccache`、`staging_dir/host*`、`staging_dir/tool*`；离线/弱网环境
   可把 `dl/` 里已有的源码包保留下来，`make download` 会直接复用、不再下载。

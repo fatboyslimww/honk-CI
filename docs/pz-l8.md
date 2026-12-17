@@ -64,6 +64,10 @@ project:
 - `*-uboot-recovery-116m.fit` — also writes the 110M partition table/MIBIB;
   only for converting a genuine A/B factory board, and riskier on power loss.
 
+After HomeProxy/`sing-box` was added, the recovery FIT exceeds the historical
+32 MiB U-Boot budget. The workflow emits a warning and still publishes it;
+only use that artifact if the installed U-Boot can load the larger image.
+
 Default LAN address: `192.168.10.1`.
 
 ## CI

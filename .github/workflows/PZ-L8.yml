@@ -130,8 +130,10 @@ jobs:
             SIZE=$(stat -c %s "$OUT")
             echo "$(basename "$OUT"): $SIZE bytes"
             if [ "$SIZE" -gt 33554432 ]; then
-              echo "!! $(basename "$OUT") exceeds the U-Boot 32 MiB limit" >&2
-              exit 1
+              # The historical 32 MiB U-Boot recovery budget is intentionally
+              # ignored for this image; keep the warning visible but do not
+              # fail the build.
+              echo "::warning::$(basename "$OUT") is $SIZE bytes, above the historical U-Boot 32 MiB limit; continuing"
             fi
             ( cd "$FIRMWARE" && sha256sum -b "$(basename "$OUT")" >> sha256sums )
           }

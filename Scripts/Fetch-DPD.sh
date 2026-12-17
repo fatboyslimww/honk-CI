@@ -7,18 +7,31 @@
 # on `arm`; this script copies it into the two package directories before the
 # build.
 #
-# Pin a commit with DPD_REF=<sha> (recommended for a release build); the
-# default follows the arm tip. The resolved commit is printed so the workflow
-# log and the provenance file can record it.
+# The legacy TC/eBPF packaging in this repository matches the last `arm`
+# snapshot before dpd-fw switched to the kmod-based packaging (2026-12-06).
+# Pin that commit by default so a moving branch cannot break Verify drift or
+# silently change the dataplane. A future kmod migration must update the
+# package Makefiles first, then override DPD_REF to a newer commit.
 set -eu
 
-REF="${DPD_REF:-arm}"
+REF="${DPD_REF:-c81b416db40bfd9704d077044e6157a8fc98a219}"
 REPO="${DPD_REPO:-https://github.com/kwrum1/dpd-fw.git}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-git clone --quiet --depth 1 --branch "$REF" "$REPO" "$TMP/dpd"
+if ! git clone --quiet --depth 1 --branch "$REF" "$REPO" "$TMP/dpd" 2>/dev/null; then
+	rm -rf "$TMP/dpd"
+	mkdir -p "$TMP/dpd"
+	git -C "$TMP/dpd" init -q
+	git -C "$TMP/dpd" remote add origin "$REPO"
+	if git -C "$TMP/dpd" fetch -q --depth 1 origin "$REF"; then
+		git -C "$TMP/dpd" checkout -q --detach FETCH_HEAD
+	else
+		git -C "$TMP/dpd" fetch -q origin
+		git -C "$TMP/dpd" checkout -q --detach "$REF"
+	fi
+fi
 REV=$(git -C "$TMP/dpd" rev-parse HEAD)
 
 for pkg in router-dataplane dpdfwd; do

@@ -35,4 +35,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Cache Clean
-        run: gh cache delete --all
+        run: |
+          # `gh cache delete --all` exits 1 when there are no caches, which
+          # should not fail the weekly cleanup job.
+          gh cache delete --all || \
+            echo "::warning::gh cache delete --all returned non-zero (usually no caches to delete)"

@@ -75,6 +75,11 @@ bump the pin, fix the anchor, run the job.
 5. `H3C-MAGIC-NSS` is pinned separately: bump `H3C_COMMIT` in both
    `.github/workflows/H3C-MAGIC-NSS.yml` and `Scripts/apply-h3c-magic.sh`,
    then re-run the config-only job before the next image build.
+6. The DPD source snapshot is pinned in `Scripts/Fetch-DPD.sh` to
+   `c81b416db40bfd9704d077044e6157a8fc98a219`, the last `dpd-fw@arm` commit
+   matching this repository's TC/eBPF package Makefiles. Do not bump it to
+   `arm` without first migrating the dataplane packages to `kmod-dpd-kmod` /
+   `dpd-ctl`.
 
 ## What "our source" means now
 

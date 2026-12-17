@@ -8,10 +8,11 @@
 # pipeline via `workflow_run`, so the whole matrix has a single start time
 # instead of six independent crons that can overlap on a shared runner quota.
 #
-# Cleanup cadence is separate from build cadence: the Monday UTC run of every
-# other epoch week removes the previous releases, tags, artifacts and run
-# history (every 14 days). The other scheduled run only triggers the
-# build matrix. A manual dispatch forces a cleanup immediately.
+# Cleanup cadence is separate from build cadence: a 48-hour window after each
+# anchored 14-day boundary removes the previous releases, tags, artifacts and
+# run history. The Monday run normally lands inside that window; the Thursday
+# run is 72 hours after the boundary and only triggers the build matrix. A
+# manual dispatch forces a cleanup immediately.
 #
 # Start time: Monday and Thursday 20:00 UTC = Tuesday and Friday 04:00
 # Asia/Shanghai, twice a week.
@@ -53,17 +54,22 @@ jobs:
             due=true
             reason="manual dispatch"
           else
-            weekday=$(date -u +%u)
-            epoch_week=$(( $(date -u +%s) / 604800 ))
-            # The cron runs Monday and Thursday 20:00 UTC. Only the Monday run
-            # of every other 604800-second epoch week is a cleanup run, so the
-            # release purge happens exactly 14 days apart.
-            if [ "$weekday" = "1" ] && [ $((epoch_week % 2)) -eq 0 ]; then
+            # The cron runs Monday and Thursday 20:00 UTC. Cleanup is due for
+            # 48 hours after an anchored 14-day boundary: Monday's run lands at
+            # offset 0, Thursday's run at offset 72h. The window tolerates
+            # GitHub scheduler delays without making Thursday a second cleanup.
+            anchor=1797883200   # 2026-12-21 20:00:00 UTC, a Monday
+            period=$((14 * 86400))
+            window=$((48 * 3600))
+            now=$(date -u +%s)
+            offset=$(( (now - anchor) % period ))
+            [ "$offset" -lt 0 ] && offset=$((offset + period))
+            if [ "$offset" -lt "$window" ]; then
               due=true
-              reason="biweekly Monday window"
+              reason="biweekly cleanup window (offset ${offset}s)"
             else
               due=false
-              reason="build-only run; cleanup is on the next biweekly window"
+              reason="build-only run (offset ${offset}s); cleanup is on the next biweekly window"
             fi
           fi
 
