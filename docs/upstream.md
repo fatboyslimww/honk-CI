@@ -1,6 +1,6 @@
 # Upstream model: no fork to merge
 
-Last updated: 2026-12-14
+Last updated: 2026-12-19
 
 ## Short answer
 
@@ -30,7 +30,7 @@ What this repository contributes is **additive**, plus a few scripted edits:
 | eBPF datapath packages (8 dirs) | this repo, `ebpf/` | none - upstream has no such packages; copied into `package/` at build time |
 | Third-party packages (aurora, honk, homeproxy, v2ray-geodata, partexp) | cloned in `Scripts/Packages.sh`; PZ-L8/H3C pin homeproxy in their apply scripts | none for WRT-CORE; bump the pin for PZ-L8/H3C |
 | H3C Magic NSS board tree (stmmac + NSS, H3C FIT/web upgrade) | pinned `FlyFish-go/H3C-Magic-NSS@h3c-magic` clone | bump the pin in `Scripts/apply-h3c-magic.sh` and re-run `Scripts/verify-h3c-magic-config.sh` |
-| Edits to upstream files (x86 GPU trim, firewall4 offload default, target.mk, dnsmasq/odhcpd handover) | `Scripts/Handles.sh`, `Scripts/Settings.sh` | pattern-anchored `sed`, checked by `Scripts/upstream-check.sh` |
+| Edits to upstream files (x86 GPU trim, x86 6.18 Kconfig defaults, firewall4 offload default, target.mk, dnsmasq/odhcpd handover, Rockchip U-Boot image selection) | `Scripts/Handles.sh`, `Scripts/Settings.sh` | pattern-anchored `sed`, checked by `Scripts/upstream-check.sh` |
 | Build config | `Config/{X86,ROCKCHIP,GENERAL,...}.txt` | none; they are `.config` fragments, not source |
 
 `kwrum1/immortalwrt@mydist` (the old dev mirror) is **not used by any

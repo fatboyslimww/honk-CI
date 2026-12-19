@@ -153,6 +153,91 @@ else
 fi
 
 #=============================================================================
+# x86 6.18.67：补齐新增的无默认值 Kconfig 符号
+#=============================================================================
+# 上游 2026-12-15 合并 Linux 6.18.67 时，x86/64 子目标配置没有记录新出现的
+# ACPI/EC 符号取值。非交互 syncconfig 会在第一个没有默认值的符号
+# （ACPI_SBS [N/m/y/?] (NEW)）处读到 EOF 并退出，target/linux 在最开始就失败。
+# 上游随后补了这些默认值（owrt 6dcab5cab04d）；这里在构建期按同样的选择兜底，
+# 只在符号缺失时追加，上游已经带这些行时保持原样。
+if [ "${WRT_CONFIG}" = "X86" ]; then
+	X86_KCFG="$X86_DIR/64/config-6.18"
+	if [ ! -f "$X86_KCFG" ]; then
+		echo "!! x86 内核配置不存在: $X86_KCFG" >&2
+		exit 1
+	fi
+	add_x86_kcfg() {
+		local sym="$1" line="$2"
+		if grep -qE "^(# )?${sym}(=| is not set)" "$X86_KCFG"; then
+			return 0
+		fi
+		printf '%s\n' "$line" >> "$X86_KCFG"
+		echo "x86 64/config-6.18: 补上 $line"
+	}
+	add_x86_kcfg CONFIG_ACPI_PLATFORM_PROFILE 'CONFIG_ACPI_PLATFORM_PROFILE=y'
+	add_x86_kcfg CONFIG_ACPI_SBS '# CONFIG_ACPI_SBS is not set'
+	add_x86_kcfg CONFIG_FIND_NORMAL_PAGE 'CONFIG_FIND_NORMAL_PAGE=y'
+	add_x86_kcfg CONFIG_MSI_EC '# CONFIG_MSI_EC is not set'
+	add_x86_kcfg CONFIG_SAMSUNG_Q10 '# CONFIG_SAMSUNG_Q10 is not set'
+	add_x86_kcfg CONFIG_SENSORS_ASUS_EC '# CONFIG_SENSORS_ASUS_EC is not set'
+fi
+
+#=============================================================================
+# ROCKCHIP：U-Boot 2026.10 的 InstallDev 需要清空默认 UBOOT_IMAGE
+#=============================================================================
+# 上游合并 U-Boot 2026.10 后，U-Boot/Init 给每个目标预设 UBOOT_IMAGE:=u-boot.bin。
+# Build/InstallDev 先判断 UBOOT_IMAGE 非空，于是 RK3568 等 TPL 板被当成“显式
+# 镜像列表”，只拷出 $(BUILD_VARIANT)-u-boot.bin；镜像装配阶段却按
+# $(UBOOT_DEVICE_NAME)-u-boot-rockchip.bin 去 dd，所有 Rockchip 镜像都报
+# No such file or directory。上游在 U-Boot/Default 里清空 UBOOT_IMAGE 修复
+# （owrt 5021638d31c0）；这里只在缺失时补上。
+if [ "${WRT_CONFIG}" = "ROCKCHIP" ]; then
+	UBOOT_RK_MK="$GITHUB_WORKSPACE/wrt/package/boot/uboot-rockchip/Makefile"
+	if [ ! -f "$UBOOT_RK_MK" ]; then
+		echo "!! 找不到 $UBOOT_RK_MK" >&2
+		exit 1
+	fi
+	uboot_has_image_clear() {
+		awk '
+			/^define U-Boot\/Default$/ { in_block = 1; next }
+			in_block && /^endef$/ { in_block = 0 }
+			in_block && /^[[:space:]]*UBOOT_IMAGE:=/ { found = 1 }
+			END { exit !found }
+		' "$UBOOT_RK_MK"
+	}
+	if uboot_has_image_clear; then
+		echo "uboot-rockchip: U-Boot/Default 已清空 UBOOT_IMAGE（跳过）"
+	elif grep -q '^define U-Boot/Default$' "$UBOOT_RK_MK" &&
+	     grep -q '^  UENV:=default$' "$UBOOT_RK_MK"; then
+		TMP_UBOOT_MK=$(mktemp)
+		awk '
+			/^define U-Boot\/Default$/ { in_block = 1 }
+			in_block && /^  UENV:=default$/ {
+				print "  UBOOT_IMAGE:="
+				print
+				in_block = 0
+				next
+			}
+			{ print }
+		' "$UBOOT_RK_MK" > "$TMP_UBOOT_MK" || {
+			rm -f "$TMP_UBOOT_MK"
+			echo "!! uboot-rockchip: UBOOT_IMAGE 插入失败" >&2
+			exit 1
+		}
+		cat "$TMP_UBOOT_MK" > "$UBOOT_RK_MK"
+		rm -f "$TMP_UBOOT_MK"
+		if ! uboot_has_image_clear; then
+			echo "!! uboot-rockchip: U-Boot/Default 仍未清空 UBOOT_IMAGE" >&2
+			exit 1
+		fi
+		echo "uboot-rockchip: U-Boot/Default 补上 UBOOT_IMAGE:=（恢复 u-boot-rockchip.bin）"
+	else
+		echo "!! uboot-rockchip Makefile 锚点变化：找不到 U-Boot/Default / UENV:=default" >&2
+		exit 1
+	fi
+fi
+
+#=============================================================================
 # firewall4 的默认配置：关掉 flow offloading（einat/dpd 的前提）
 #=============================================================================
 # 背景（实测，见 工作计划.md §13.16）：

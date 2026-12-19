@@ -46,6 +46,15 @@ for mk in "$TREE"/target/linux/x86/image/*.mk; do
 done
 [ "$found_mk" = 1 ] && ok "x86 image/*.mk: kmod-drm-i915" || bad "x86 image/*.mk: kmod-drm-i915"
 
+# x86 6.18 Kconfig fallback: Handles.sh only appends the new ACPI/EC defaults
+# when 64/config-6.18 does not have them. The subtarget config itself must
+# still exist with ACPI enabled.
+if have target/linux/x86/64/config-6.18 '^CONFIG_ACPI=y$'; then
+	ok "x86 64/config-6.18: CONFIG_ACPI=y"
+else
+	bad "x86 64/config-6.18: CONFIG_ACPI=y"
+fi
+
 # firewall4: the line we flip on the eBPF targets. Its *value* differs by
 # branch on purpose: owrt ships 1 (kernel flowtable is the acceleration path),
 # main ships 0 (those images accelerate with qca-nss/ECM, not with the nft
@@ -111,6 +120,14 @@ have package/boot/uboot-rockchip/Makefile '^define U-Boot/nanopi-r5c-rk3568$' \
 have package/boot/uboot-rockchip/Makefile '^  mrkaio-m68s-rk3568 \\$' \
 	&& ok "uboot-rockchip Makefile: mrkaio-m68s-rk3568 target" \
 	|| bad "uboot-rockchip Makefile: mrkaio-m68s-rk3568 target"
+# Handles.sh's ROCKCHIP U-Boot fallback inserts UBOOT_IMAGE:= into
+# U-Boot/Default when upstream has regressed to the inherited u-boot.bin.
+have package/boot/uboot-rockchip/Makefile '^define U-Boot/Default$' \
+	&& ok "uboot-rockchip Makefile: U-Boot/Default block" \
+	|| bad "uboot-rockchip Makefile: U-Boot/Default block"
+have package/boot/uboot-rockchip/Makefile '^  UENV:=default$' \
+	&& ok "uboot-rockchip Makefile: UENV anchor" \
+	|| bad "uboot-rockchip Makefile: UENV anchor"
 have target/linux/rockchip/image/armv8.mk '^define Device/rk3568$' \
 	&& ok "rockchip armv8.mk: Device/rk3568 template" \
 	|| bad "rockchip armv8.mk: Device/rk3568 template"
