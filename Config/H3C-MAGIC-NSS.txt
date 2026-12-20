@@ -3,7 +3,7 @@
 # The board support, DTS, NSS stack and flash layout come from
 # FlyFish-go/H3C-Magic-NSS at the pinned commit used by
 # Scripts/apply-h3c-magic.sh. This fragment only selects the two devices we
-# build and adds this repository's honk + zram package set.
+# build and adds this repository's HomeProxy + zram package set.
 CONFIG_TARGET_qualcommax=y
 CONFIG_TARGET_qualcommax_ipq50xx=y
 CONFIG_TARGET_MULTI_PROFILE=y
@@ -42,31 +42,16 @@ CONFIG_PACKAGE_luci-app-nss=y
 CONFIG_PACKAGE_luci-app-h3c-ports=y
 CONFIG_PACKAGE_wpad-basic-mbedtls=y
 
-# Honk + HomeProxy are both installed; enable only one transparent-proxy
-# frontend at a time. Scripts/apply-h3c-magic.sh patches v2ray-geoip to the
-# much smaller geoip-only-cn-private.dat: the H3C rootfs slots are 40 MiB
-# (HW-B) and 45.25 MiB (NX54), and the full global geoip.dat is 23 MiB alone.
-CONFIG_PACKAGE_honk=y
-CONFIG_PACKAGE_luci-app-honk=y
+# HomeProxy with sing-box-tiny only. The H3C system slots are 40 MiB (HW-B)
+# and 45.25 MiB (NX54); honk-core + HomeProxy + full sing-box overflows both
+# (observed 48.9 / 50.8 MiB). Keep the lighter HomeProxy frontend and do not
+# re-add honk or the full sing-box package without rechecking the slot limits.
 CONFIG_PACKAGE_luci-app-homeproxy=y
-CONFIG_PACKAGE_sing-box=y
-CONFIG_PACKAGE_v2ray-geoip=y
-CONFIG_PACKAGE_v2ray-geosite=y
+CONFIG_PACKAGE_sing-box-tiny=y
+# CONFIG_PACKAGE_sing-box is not set
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 
-# Honk runtime: TC/eBPF, NFQUEUE cleanup, veth, BTF.
-CONFIG_PACKAGE_kmod-nft-queue=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-sched-bpf=y
-CONFIG_PACKAGE_kmod-veth=y
-CONFIG_KERNEL_BPF_EVENTS=y
-CONFIG_KERNEL_CGROUP_BPF=y
-CONFIG_KERNEL_DEBUG_INFO=y
-CONFIG_KERNEL_DEBUG_INFO_BTF=y
-# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-CONFIG_KERNEL_XDP_SOCKETS=y
-
-# 256 MB safety net and TUN for Tailscale/OpenVPN-style use.
+# 256 MB safety net and TUN for HomeProxy/sing-box.
 CONFIG_PACKAGE_kmod-zram=y
 CONFIG_PACKAGE_zram-swap=y
 CONFIG_PACKAGE_kmod-tun=y

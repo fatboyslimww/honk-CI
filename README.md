@@ -9,9 +9,10 @@ eBPF 数据面（`ebpf/`）、少量构建期改动和 X86/RK 的专属 UI/插�
 数据面本身（DPD、einat、honk p1 core）在 **[kwrum1/dpd-fw](https://github.com/kwrum1/dpd-fw)**
 编译发布，本仓库只下载产物。
 
-所有设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；
-两者不要同时启用透明代理，按需二选一。同时安装会增加 rootfs 体积，
-256 MB / 40 MiB 槽位的设备首次构建时请重点检查镜像大小。
+除 **H3C-MAGIC-NSS** 因 40 MiB 槽位限制只带 **HomeProxy（sing-box-tiny）** 外，
+其余设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；两者不要
+同时启用透明代理，按需二选一。同时安装会增加 rootfs 体积，256 MB / 40 MiB
+槽位的设备首次构建时请重点检查镜像大小。
 
 ## 型号
 
@@ -21,7 +22,7 @@ eBPF 数据面（`ebpf/`）、少量构建期改动和 X86/RK 的专属 UI/插�
 | `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `owrt` | 内核 flowtable / PPE | 原版包、原版 honk |
 | `QCA-NSS` | 同上四个配置 | `main` | `qca-nss-drv` / ECM | 原版包、原版 honk |
 | `PZ-L8` | `PZ-L8` | `openwrt/openwrt@v25.12.5` | QSDK NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；honk + HomeProxy + zram + luci-light |
-| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS@h3c-magic`（固定 commit） | stmmac + NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；honk + HomeProxy + 精简 geo + zram；**目前仅手动触发** |
+| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS@h3c-magic`（固定 commit） | stmmac + NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；HomeProxy + sing-box-tiny + zram（槽位放不下 honk + HomeProxy）；**目前仅手动触发** |
 | `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `owrt` | 原版 | 原版包、原版 honk |
 | `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `owrt` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
 | `ROCKCHIP` | `ROCKCHIP` | `owrt`（手动可选） | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；手动运行时可改源码/分支/LAN IP |
@@ -44,7 +45,9 @@ QCA8337 + QCN6122）的板级、QSDK NSS 驱动和 256 MB pbuf 调优来自
 （不是 QSDK 的 `qca-nss-dp`/`qca-ssdk`），所以不能塞进现有 QCA-NSS 矩阵。
 工作流固定 `FlyFish-go/H3C-Magic-NSS` 的 `h3c-magic` 提交，只选 HW-B
 （`h3c_magic-rc3000-v1`）和 NX54（`h3c_magic-nx54`），并由
-`Scripts/apply-h3c-magic.sh` 加入 honk、HomeProxy、CN/private 版 geoip 和 zram。
+`Scripts/apply-h3c-magic.sh` 加入 HomeProxy（`sing-box-tiny`）和 zram。
+honk-core + HomeProxy + 完整版 `sing-box` 会超过 40 / 45.25 MiB 系统槽位，
+因此 H3C 镜像不带 honk。
 具体取舍见 `docs/h3c-magic-nss.md`。首次真机验证通过前，该工作流只保留
 `workflow_dispatch`，不接 `Auto-Clean`。
 
@@ -84,11 +87,11 @@ Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-h3c-magic.sh
 ## 维护
 
 - honk：`X86/ROCKCHIP` 用上游包 + `patches/honk/honk-x86rk.patch` + `kwrum1/dpd-fw` 的
-  `core-p1`；`IPQ/MTK` 和 `H3C-MAGIC-NSS` 用原版。补丁只带本项目改动的那部分，
-  上游漂移会在 `Packages.sh` 直接报错。
+  `core-p1`；`IPQ/MTK` 用原版；`H3C-MAGIC-NSS` 因槽位限制不安装 honk。补丁只带
+  本项目改动的那部分，上游漂移会在 `Packages.sh` 直接报错。
 - HomeProxy：`Scripts/Packages.sh` 从 `immortalwrt/homeproxy` 拉 `luci-app-homeproxy`，
   PZ-L8 / H3C 在各自 apply 脚本里按 commit 固定；运行时核心 `sing-box`
-  来自各源码树的 packages feed。
+  来自各源码树的 packages feed，H3C 因槽位限制改用 `sing-box-tiny`。
 - einat：二进制来自 `kwrum1/dpd-fw` 的 `einat-p2` release，哈希写死在
   `ebpf/einat-ebpf/Makefile`；返回码/回归由 dpd-fw 的 `einat` 工作流保证。
 - DPD 数据面源码由 `Scripts/Fetch-DPD.sh` 固定到 `c81b416db40b`：这是

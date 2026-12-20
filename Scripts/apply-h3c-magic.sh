@@ -11,10 +11,12 @@
 #
 #   * HW-B  = h3c_magic-rc3000-v1
 #   * NX54  = h3c_magic-nx54
-#   * honk + luci-app-honk (kenzok8 packages, stock NSS core)
-#   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
-#   * v2ray-geoip/geosite, with geoip reduced to CN/private to fit the slots
+#   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box-tiny frontend)
 #   * zram swap and the usual 256 MB safeguards
+#
+# honk is intentionally not installed: honk-core + HomeProxy + full sing-box
+# overflows both H3C slots (40 MiB HW-B / 45.25 MiB NX54). The H3C images keep
+# HomeProxy with the smaller sing-box-tiny variant.
 #
 # Usage:
 #   GITHUB_WORKSPACE=/path/to/honk-CI WRT_CONFIG=H3C-MAGIC-NSS \
@@ -35,16 +37,10 @@ SRC_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 H3C_REPO=https://github.com/FlyFish-go/H3C-Magic-NSS.git
 H3C_COMMIT=1ccf836b4a649ea1170a9b492a5170d3b3cd4561
-HONK_REPO=https://github.com/kenzok8/openwrt-honk.git
-HONK_COMMIT=8fbcf0317dfcb56270281523196eb6b7f3d6897c
 HOMEPROXY_REPO=https://github.com/immortalwrt/homeproxy.git
 HOMEPROXY_COMMIT=fadaa676104f59ff6ace480a780a258d846d0aec
-WALL_REPO=https://github.com/kenzok8/wall.git
-WALL_COMMIT=0ed7b5dfccc61c4f7dc76f215bde867f5d8a1a3d
 
-HONK_DIR=${H3C_HONK_DIR:-"$GITHUB_WORKSPACE/.h3c-honk"}
 HOMEPROXY_DIR=${H3C_HOMEPROXY_DIR:-"$GITHUB_WORKSPACE/.h3c-homeproxy"}
-WALL_DIR=${H3C_WALL_DIR:-"$GITHUB_WORKSPACE/.h3c-wall"}
 
 die() {
 	echo "!! apply-h3c-magic: $*" >&2
@@ -97,71 +93,16 @@ grep -q '^define Device/h3c_magic-nx54$' "$TREE/target/linux/qualcommax/image/ip
 	die "NX54 device profile missing"
 
 say "== H3C Magic: fetching pinned package sources =="
-fetch_pinned "$HONK_REPO" "$HONK_COMMIT" "$HONK_DIR" "kenzok8/openwrt-honk"
 fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$HOMEPROXY_DIR" "immortalwrt/homeproxy"
-fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$WALL_DIR" "kenzok8/wall"
 
-say "== H3C Magic: installing honk, HomeProxy and geo data packages =="
+say "== H3C Magic: installing HomeProxy =="
 find "$TREE/package/feeds" -maxdepth 2 -type d \
-	\( -name honk -o -name luci-app-honk -o -name homeproxy -o -name v2ray-geodata \) \
+	\( -name homeproxy \) \
 	-exec rm -rf {} + 2>/dev/null || true
-rm -rf "$TREE/package/honk" "$TREE/package/luci-app-honk" \
-	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
-install -d "$TREE/package/honk" "$TREE/package/luci-app-honk" \
-	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
-cp -a "$HONK_DIR/honk/." "$TREE/package/honk/"
-cp -a "$HONK_DIR/luci-app-honk/." "$TREE/package/luci-app-honk/"
+rm -rf "$TREE/package/homeproxy"
+install -d "$TREE/package/homeproxy"
 find "$HOMEPROXY_DIR" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
-cp -a "$WALL_DIR/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
-
-# The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
-# current v2fly release). The HW-B rootfs slot is 40 MiB and the image also
-# has to carry honk-core; keep only the CN/private subset, which is what the
-# shipped honk rules use. The package still installs it as /usr/share/v2ray/
-# geoip.dat, so honk's `geoip: cn` lookup is unchanged.
-GEO_MAKEFILE="$TREE/package/v2ray-geodata/Makefile"
-[ -f "$GEO_MAKEFILE" ] || die "v2ray-geodata Makefile missing"
-python3 - "$GEO_MAKEFILE" <<'PY'
-import re
-import sys
-
-path = sys.argv[1]
-text = open(path, encoding="utf-8").read()
-
-old_geoip_file = "GEOIP_FILE:=geoip.dat.$(GEOIP_VER)"
-new_geoip_file = "GEOIP_FILE:=geoip-only-cn-private.dat.$(GEOIP_VER)"
-if old_geoip_file not in text:
-    raise SystemExit("v2ray-geodata: GEOIP_FILE line not found")
-text = text.replace(old_geoip_file, new_geoip_file, 1)
-
-start = text.find("define Download/geoip")
-end = text.find("endef", start)
-if start < 0 or end < 0:
-    raise SystemExit("v2ray-geodata: Download/geoip block not found")
-
-block = text[start:end]
-required = [
-    "URL_FILE:=geoip.dat",
-    "HASH:=abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579",
-]
-for item in required:
-    if item not in block:
-        raise SystemExit(f"v2ray-geodata: expected line moved: {item}")
-
-block = block.replace(
-    "URL_FILE:=geoip.dat",
-    "URL_FILE:=geoip-only-cn-private.dat",
-)
-block = re.sub(
-    r"^[ \t]*HASH:=.*$",
-    "  HASH:=8d7156bb28f76e26eed184e39cf3f87e27300f0844086e998f448bb681ed62ba",
-    block,
-    count=1,
-    flags=re.MULTILINE,
-)
-open(path, "w", encoding="utf-8").write(text[:start] + block + text[end:])
-PY
 
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
@@ -210,22 +151,16 @@ cat > "$GITHUB_WORKSPACE/build-reports/h3c-magic-sources.txt" <<EOF
 source_repo    FlyFish-go/H3C-Magic-NSS
 source_branch  h3c-magic
 source_commit  $H3C_COMMIT
-honk           kenzok8/openwrt-honk
-honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
-v2ray_geodata  kenzok8/wall
-geo_commit     $WALL_COMMIT
-geoip_dataset  geoip-only-cn-private
+sing_box       sing-box-tiny
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF
 
 if [ -n "${GITHUB_ENV:-}" ]; then
 	{
 		echo "H3C_SOURCE_COMMIT=$H3C_COMMIT"
-		echo "H3C_HONK_COMMIT=$HONK_COMMIT"
 		echo "H3C_HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
-		echo "H3C_WALL_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi
 

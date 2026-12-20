@@ -5,7 +5,9 @@
 # The board support cannot be layered onto VIKINGYFY/immortalwrt: it needs the
 # stmmac + NSS dataplane, the H3C FIT/web-upgrade image builders and the H3C
 # flash layout. FlyFish-go/H3C-Magic-NSS carries those at a pinned commit;
-# Scripts/apply-h3c-magic.sh adds this repository's honk + zram package set.
+# Scripts/apply-h3c-magic.sh adds this repository's HomeProxy + zram package
+# set. honk is intentionally omitted: the 40/45.25 MiB slots cannot hold both
+# frontends, so the H3C images ship HomeProxy with sing-box-tiny.
 #
 # Deliberately manual-only for now. Do not add the Auto-Clean workflow_run
 # trigger until the first image has been validated on hardware.
@@ -102,7 +104,7 @@ jobs:
           bash Scripts/apply-h3c-magic.sh "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
           echo "== resolved target =="
-          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_TARGET_DEVICE_.*h3c_magic|^CONFIG_PACKAGE_(honk|luci-app-honk|v2ray-geoip|v2ray-geosite|zram-swap|kmod-zram)=' .config
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_TARGET_DEVICE_.*h3c_magic|^CONFIG_PACKAGE_(luci-app-homeproxy|sing-box|sing-box-tiny|honk|luci-app-honk|zram-swap|kmod-zram)=' .config
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -145,10 +147,9 @@ jobs:
           devices         h3c_magic-rc3000-v1 h3c_magic-nx54
           kernel          ${KVER:-unknown}
           datapath        stmmac + qca-nss-dwmac/ECM
-          proxy           honk (kenzok8/openwrt-honk, stock NSS core)
-          homeproxy       immortalwrt/homeproxy
+          proxy           HomeProxy (immortalwrt/homeproxy, sing-box-tiny)
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
-          geoip_dataset   geoip-only-cn-private
+          honk            omitted (40/45.25 MiB slots cannot hold both frontends)
           swap            zram-swap, 64 MiB, lzo
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
@@ -218,8 +219,8 @@ jobs:
 
             源码：${{ env.H3C_REPO }}@${{ env.H3C_COMMIT }}
             数据面：stmmac + NSS / ECM
-            代理：honk + luci-app-honk；HomeProxy + sing-box
-                  （honk / HomeProxy 二选一启用）
+            代理：HomeProxy + sing-box-tiny
+                  （HW-B 40 MiB / NX54 45.25 MiB 槽位放不下 honk + HomeProxy）
             配置：H3C-MAGIC-NSS
 
             NX54 可优先使用原厂网页升级的 `factory-nx54.bin`；HW-B 和 NX54

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Fail fast if the resolved H3C Magic NSS config loses the two devices, the
-# NSS/stmmac plumbing, honk or the 256 MB safeguards.
+# NSS/stmmac plumbing, HomeProxy or the 256 MB safeguards.
 
 set -euo pipefail
 
@@ -44,24 +44,24 @@ for sym in \
 	CONFIG_PACKAGE_luci-app-nss=y \
 	CONFIG_PACKAGE_luci-app-h3c-ports=y \
 	CONFIG_PACKAGE_wpad-basic-mbedtls=y \
-	CONFIG_PACKAGE_honk=y \
-	CONFIG_PACKAGE_luci-app-honk=y \
 	CONFIG_PACKAGE_luci-app-homeproxy=y \
-	CONFIG_PACKAGE_sing-box=y \
-	CONFIG_PACKAGE_v2ray-geoip=y \
-	CONFIG_PACKAGE_v2ray-geosite=y \
+	CONFIG_PACKAGE_sing-box-tiny=y \
 	CONFIG_PACKAGE_kmod-nft-tproxy=y \
-	CONFIG_PACKAGE_kmod-nft-queue=y \
-	CONFIG_PACKAGE_kmod-sched-bpf=y \
-	CONFIG_PACKAGE_kmod-veth=y \
+	CONFIG_PACKAGE_kmod-tun=y \
 	CONFIG_PACKAGE_kmod-zram=y \
 	CONFIG_PACKAGE_zram-swap=y; do
 	require "$sym"
 done
 
-# The H3C NSS image must not carry the X86/ROCKCHIP DPD stack, and the upstream
-# firmware-updater points at FlyFish's release line, not this repository.
+# The H3C slots are only 40/45.25 MiB: honk + full sing-box overflows both, so
+# keep them out. The image must also not carry the X86/ROCKCHIP DPD stack, and
+# the upstream firmware-updater points at FlyFish's release line, not this repo.
 for sym in \
+	CONFIG_PACKAGE_honk=y \
+	CONFIG_PACKAGE_luci-app-honk=y \
+	CONFIG_PACKAGE_sing-box=y \
+	CONFIG_PACKAGE_v2ray-geoip=y \
+	CONFIG_PACKAGE_v2ray-geosite=y \
 	CONFIG_PACKAGE_dpd-fastpath=y \
 	CONFIG_PACKAGE_einat-ebpf=y \
 	CONFIG_PACKAGE_h3c-update=y \
@@ -81,4 +81,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 
-echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, honk + homeproxy + zram OK"
+echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, HomeProxy + sing-box-tiny + zram OK"

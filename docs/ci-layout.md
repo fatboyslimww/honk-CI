@@ -1,6 +1,6 @@
 # CI layout (this repository)
 
-Last updated: 2026-12-14
+Last updated: 2026-12-20
 
 ## Where the code comes from
 
@@ -11,7 +11,7 @@ Last updated: 2026-12-14
 | DPD source snapshot | `kwrum1/dpd-fw@c81b416db40b` (pinned) | `Scripts/Fetch-DPD.sh` copies `packaging/{router-dataplane,dpdfwd}/{src,files}`. This is the last `arm` snapshot compatible with the legacy TC/eBPF Makefiles; newer `arm` switched to `kmod-dpd-kmod`/`dpd-ctl`. |
 | Board additions | **this repository, `device/nsy-g68-plus/`** | kernel/U-Boot DTS, defconfig and the 913 dwmac-rk patch, plus anchored `02_network` interface/MAC cases, copied into the cloned tree by `Scripts/apply-nsy-g68.sh` (ROCKCHIP only). |
 | PZ-L8 NSS board tree | `mufeng05/openwrt-cmcc-pz-l8-nss` (pinned) | `Scripts/apply-pz-l8.sh` applies that project's `setup.sh` to `openwrt/openwrt@v25.12.5`, then installs this repository's minimal honk/zram config. |
-| H3C Magic NSS board tree | `FlyFish-go/H3C-Magic-NSS@h3c-magic` (pinned) | Full OpenWrt main + `stmmac`/NSS tree. `Scripts/apply-h3c-magic.sh` verifies the pinned commit, installs honk + geo data, reduces geoip to CN/private and writes the two-device config. |
+| H3C Magic NSS board tree | `FlyFish-go/H3C-Magic-NSS@h3c-magic` (pinned) | Full OpenWrt main + `stmmac`/NSS tree. `Scripts/apply-h3c-magic.sh` verifies the pinned commit, installs HomeProxy and writes the two-device config. |
 | Third-party packages | cloned by `Scripts/Packages.sh` | aurora theme, honk (upstream `kenzok8/openwrt-honk@main`; x86/RK additionally receive `patches/honk/honk-x86rk.patch`), `immortalwrt/homeproxy`, v2ray-geodata, partexp. The runtime `sing-box` package comes from the normal packages feed. |
 
 There is no second copy of the datapath anywhere: the firmware repo is
@@ -43,7 +43,7 @@ publishes the `einat-p2` release. This repository only downloads the binary
 | `QCA-PPE` | IPQ60XX / IPQ807X (wifi yes/no) | `@owrt` | **PPE** variant |
 | `QCA-NSS` | IPQ60XX / IPQ807X (same four configs) | `@main` | **NSS firmware** variant |
 | `PZ-L8` | PZ-L8 | official OpenWrt `v25.12.5` + pinned NSS board support | NSS image with honk, HomeProxy, luci-light and zram |
-| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS@h3c-magic` | IPQ5018 `stmmac` + NSS image, honk, HomeProxy, CN/private geoip, zram |
+| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS@h3c-magic` | IPQ5018 `stmmac` + NSS image, HomeProxy + sing-box-tiny, zram |
 | `MTK-ALL` | MEDIATEK-WIFI-YES/NO | `@owrt` | MediaTek |
 | `RASPBERRYPI` | RASPBERRYPI-3 / -4 / -5 | `@owrt` | Raspberry Pi 3/4/5 (bcm27xx), stock package set |
 | `ROCKCHIP` | ROCKCHIP | `@owrt` (selectable when dispatched by hand) | the Rockchip eBPF image (same stack as X86), including the out-of-tree NSY G68-PLUS board support |
