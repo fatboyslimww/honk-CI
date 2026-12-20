@@ -75,6 +75,36 @@ say "== QCA-NSS: installing kernel support files and DTSI =="
 mkdir -p "$TREE/target/linux/qualcommax/files"
 cp -a "$OVERLAY/files/." "$TREE/target/linux/qualcommax/files/"
 
+# The NSS kernel patches add new Kconfig symbols that OpenWrt's package-config
+# pass cannot know about before the kernel patches are applied.  Record their
+# values in the target kernel config so non-interactive syncconfig never
+# stops at "(NEW)" prompts.
+KCFG="$TREE/target/linux/qualcommax/config-6.12"
+[ -f "$KCFG" ] || die "missing target kernel config: $KCFG"
+python3 - "$KCFG" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+settings = {
+    "CONFIG_SKB_RECYCLER": "CONFIG_SKB_RECYCLER=y",
+    "CONFIG_SKB_RECYCLER_MULTI_CPU": "CONFIG_SKB_RECYCLER_MULTI_CPU=y",
+    "CONFIG_SKB_RECYCLER_PREALLOC": "# CONFIG_SKB_RECYCLER_PREALLOC is not set",
+    "CONFIG_SKB_RECYCLE_MAX_PREALLOC_SKBS": "CONFIG_SKB_RECYCLE_MAX_PREALLOC_SKBS=16384",
+    "CONFIG_SKB_RECYCLE_SIZE": "CONFIG_SKB_RECYCLE_SIZE=2304",
+    "CONFIG_ALLOC_SKB_PAGE_FRAG_DISABLE": "# CONFIG_ALLOC_SKB_PAGE_FRAG_DISABLE is not set",
+    "CONFIG_NF_CONNTRACK_DSCPREMARK_EXT": "CONFIG_NF_CONNTRACK_DSCPREMARK_EXT=y",
+}
+lines = text.splitlines()
+for sym, line in settings.items():
+    pat = re.compile(rf"^(# )?{re.escape(sym)}(=| is not set)$")
+    lines = [l for l in lines if not pat.match(l)]
+    lines.append(line)
+open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+PY
+say "kernel config: recorded SKB_RECYCLER + NF_CONNTRACK_DSCPREMARK_EXT values"
+
 DTS_DIR="$TREE/target/linux/qualcommax/files/arch/arm64/boot/dts/qcom"
 mkdir -p "$DTS_DIR"
 install -m 0644 "$OVERLAY/dtsi/ipq8074-nss.dtsi" "$DTS_DIR/ipq8074-nss.dtsi"
