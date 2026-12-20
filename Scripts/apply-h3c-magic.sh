@@ -188,7 +188,7 @@ if not m:
 else:
     block = m.group(0)
     if "rm -f $@;" in block:
-        block = block.replace("rm -f $@;", ":")
+        block = block.replace("rm -f $@;", ":;")
         text = text[:m.start()] + block + text[m.end():]
         open(path, "w", encoding="utf-8").write(text)
         print("image-commands.mk: image size limits disabled (oversized images kept)")
