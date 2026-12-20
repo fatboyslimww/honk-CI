@@ -44,7 +44,7 @@ for sym in \
 	CONFIG_PACKAGE_kmod-nft-queue \
 	CONFIG_PACKAGE_uhttpd \
 	CONFIG_PACKAGE_uhttpd-mod-ubus \
-	CONFIG_PACKAGE_libustream-mbedtls \
+	CONFIG_PACKAGE_libustream-openssl \
 	CONFIG_PACKAGE_px5g-mbedtls
 do
 	require "$sym"

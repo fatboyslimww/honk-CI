@@ -78,8 +78,8 @@ workflow does not gate on the 32 MiB check and still publishes the larger
 artifact; only use it if the installed U-Boot can load the image.
 
 The uhttpd Web console listens on both HTTP(80) and HTTPS(443), with
-`redirect_https=0`; `px5g-mbedtls` + `libustream-mbedtls` generate the
-self-signed certificate on first boot.
+`redirect_https=0`; `px5g-mbedtls` generates the self-signed certificate and
+`libustream-openssl` (ImmortalWrt's default TLS provider) serves HTTPS.
 
 Default LAN address: `192.168.10.1`.
 

@@ -7,7 +7,7 @@ CONFIG_PACKAGE_sing-box=y
 # Web 控制台：同时监听 HTTP(80) 与 HTTPS(443)；px5g 用于首次启动生成自签证书。
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_uhttpd-mod-ubus=y
-CONFIG_PACKAGE_libustream-mbedtls=y
+CONFIG_PACKAGE_libustream-openssl=y
 CONFIG_PACKAGE_px5g-mbedtls=y
 #增加插件
 CONFIG_PACKAGE_luci-app-autoreboot=y

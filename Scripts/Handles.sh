@@ -711,7 +711,7 @@ fi
 #=============================================================================
 # uhttpd 默认只开了 listen_http；把 listen_https 的注释去掉并强制
 # redirect_https=0，让 HTTP 和 HTTPS 同时可用。Config 中已选择
-# px5g-mbedtls + libustream-mbedtls，uhttpd.init 会在首次启动时自动生成
+# px5g-mbedtls + libustream-openssl（ImmortalWrt 默认 TLS provider），uhttpd.init 会在首次启动时自动生成
 # /etc/uhttpd.crt 和 /etc/uhttpd.key。X86/ROCKCHIP 由 luci-front 接管
 # 公网 :80/:443（两种协议都监听）。
 UHTTPD_CFG="$GITHUB_WORKSPACE/wrt/package/network/services/uhttpd/files/uhttpd.config"

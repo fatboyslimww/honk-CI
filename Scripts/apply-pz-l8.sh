@@ -318,7 +318,7 @@ fi
 # Web console: listen on both HTTP(80) and HTTPS(443)
 #=============================================================================
 # uhttpd 默认只开 HTTP；取消 listen_https 注释并保持 redirect_https=0。
-# Config/PZ-L8.txt 已选择 px5g-mbedtls + libustream-mbedtls，首次启动会
+# Config/PZ-L8.txt 已选择 px5g-mbedtls + libustream-openssl，首次启动会
 # 自动生成 /etc/uhttpd.crt 和 /etc/uhttpd.key。
 UHTTPD_CFG="$TREE/package/network/services/uhttpd/files/uhttpd.config"
 if [ -f "$UHTTPD_CFG" ]; then
