@@ -3,11 +3,11 @@
 #
 # apply-nsy-g68.sh - add NSY G68-PLUS build support to the cloned OpenWrt tree.
 #
-# The firmware source is upstream immortalwrt, cloned fresh by WRT-CORE.yml.
+# The firmware source is ImmortalWrt v25.12.2, cloned fresh by WRT-CORE.yml.
 # This script only runs for WRT_CONFIG=ROCKCHIP and is deliberately fail-hard:
-# every Makefile edit is anchored on a line that exists in the pinned upstream
-# tree (rockchip 6.18 + U-Boot 2026.10). If an anchor disappears, the build
-# stops here instead of silently producing an image without the device.
+# every Makefile edit is anchored on a line that exists in that tree (rockchip
+# Linux 6.12 + U-Boot 2025.10). If an anchor disappears, the build stops here
+# instead of silently producing an image without the device.
 #
 # It is idempotent: re-running it overwrites the copied board files and only
 # inserts the Makefile blocks that are still missing.
@@ -51,13 +51,13 @@ NETWORK_BD="$TREE/target/linux/rockchip/armv8/base-files/etc/board.d/02_network"
 [ -f "$IMAGE_MK" ] || die "missing $IMAGE_MK"
 [ -f "$NETWORK_BD" ] || die "missing $NETWORK_BD"
 
-# Version guards. These are the two upstream versions the board files were
-# prepared and compile-checked against; anything else needs a deliberate
-# re-review, not a best-effort build.
-grep -qx 'KERNEL_PATCHVER:=6.18' "$ROCKCHIP_MK" ||
-	die "target/linux/rockchip is no longer 6.18 (KERNEL_PATCHVER anchor missing)"
-grep -qx 'PKG_VERSION:=2026.10' "$UBOOT_MK" ||
-	die "uboot-rockchip is no longer 2026.10 (PKG_VERSION anchor missing)"
+# Version guards. These are the upstream versions the board files were
+# prepared and compile-checked against (ImmortalWrt v25.12.2); anything else
+# needs a deliberate re-review, not a best-effort build.
+grep -qx 'KERNEL_PATCHVER:=6.12' "$ROCKCHIP_MK" ||
+	die "target/linux/rockchip is no longer 6.12 (KERNEL_PATCHVER anchor missing)"
+grep -qx 'PKG_VERSION:=2025.10' "$UBOOT_MK" ||
+	die "uboot-rockchip is no longer 2025.10 (PKG_VERSION anchor missing)"
 
 install_file() {
 	local src="$1" dst="$2" mode="${3:-0644}"
@@ -154,7 +154,7 @@ install_file \
 
 install_file \
 	"$DEV/kernel-patches/913-9999-ethernet-stmmac-dwmac-rk-Disable-Auto-Nego-for-1000.patch" \
-	"$TREE/target/linux/rockchip/patches-6.18/913-9999-ethernet-stmmac-dwmac-rk-Disable-Auto-Nego-for-1000.patch"
+	"$TREE/target/linux/rockchip/patches-6.12/913-9999-ethernet-stmmac-dwmac-rk-Disable-Auto-Nego-for-1000.patch"
 
 echo "== NSY G68-PLUS: registering board network mapping =="
 #
@@ -199,7 +199,7 @@ if grep -Fqx '	# NSY G68-PLUS: derive stable MACs from the eMMC CID' "$NETWORK_B
 	say "02_network: MAC mapping already present"
 else
 	insert_block_before "$NETWORK_BD" \
-		$'\trumu3f,fine-3399|\\' \
+		$'\tariaboard,photonicat2|\\' \
 		"$TMP_NET_MAC" \
 		"02_network MACs" \
 		'rockchip_setup_macs()'
@@ -270,7 +270,7 @@ sh -n "$NETWORK_BD" ||
 echo
 echo "NSY G68-PLUS: build support applied"
 echo "  kernel DTS : target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3568-nsy-g68-plus.dts"
-echo "  kernel patch: target/linux/rockchip/patches-6.18/913-9999-ethernet-stmmac-dwmac-rk-Disable-Auto-Nego-for-1000.patch"
+echo "  kernel patch: target/linux/rockchip/patches-6.12/913-9999-ethernet-stmmac-dwmac-rk-Disable-Auto-Nego-for-1000.patch"
 echo "  U-Boot     : u-boot-nsy-g68-plus-rk3568 (defconfig + DTS + dtsi)"
 echo "  image      : nsy_g68-plus (DEVICE_DTS=rk3568-nsy-g68-plus)"
 echo "  network    : 02_network / rockchip_setup_interfaces + rockchip_setup_macs"

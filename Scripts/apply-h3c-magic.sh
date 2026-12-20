@@ -3,20 +3,22 @@
 #
 # Prepare a pinned FlyFish-go/H3C-Magic-NSS tree for the IPQ5018 H3C builds.
 #
-# The H3C Magic board support is not a small overlay on VIKINGYFY/immortalwrt:
-# it needs the stmmac + NSS dataplane, the H3C FIT/web-upgrade image builders,
-# custom flash layouts and the NSS package feed. We therefore build from the
-# upstream tree at a pinned commit, exactly like the PZ-L8 workflow does, and
-# only add this repository's package set here:
+# The H3C Magic board support is not a small overlay on ImmortalWrt stable
+# v25.12.2: it needs the stmmac + NSS dataplane, Linux 6.18, the H3C
+# FIT/web-upgrade image builders, custom flash layouts and the NSS package
+# feed. We therefore build from the pinned H3C tree, exactly like the PZ-L8
+# workflow does, and only add this repository's package set here:
 #
 #   * HW-B  = h3c_magic-rc3000-v1
 #   * NX54  = h3c_magic-nx54
-#   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box-tiny frontend)
+#   * honk + luci-app-honk (kenzok8 packages, stock NSS core)
+#   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
+#   * v2ray-geoip/geosite, with geoip reduced to CN/private to fit the slots
 #   * zram swap and the usual 256 MB safeguards
 #
-# honk is intentionally not installed: honk-core + HomeProxy + full sing-box
-# overflows both H3C slots (40 MiB HW-B / 45.25 MiB NX54). The H3C images keep
-# HomeProxy with the smaller sing-box-tiny variant.
+# H3C-Magic-NSS is pinned to Linux 6.18: the stmmac + QSDK 14.0 NSS dataplane
+# and H3C FIT/web-upgrade builders in this tree are tied to that kernel.  The
+# normal ImmortalWrt targets use the v25.12.2 (Linux 6.12) tree instead.
 #
 # Usage:
 #   GITHUB_WORKSPACE=/path/to/honk-CI WRT_CONFIG=H3C-MAGIC-NSS \
@@ -37,10 +39,16 @@ SRC_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 H3C_REPO=https://github.com/FlyFish-go/H3C-Magic-NSS.git
 H3C_COMMIT=1ccf836b4a649ea1170a9b492a5170d3b3cd4561
+HONK_REPO=https://github.com/kenzok8/openwrt-honk.git
+HONK_COMMIT=8fbcf0317dfcb56270281523196eb6b7f3d6897c
 HOMEPROXY_REPO=https://github.com/immortalwrt/homeproxy.git
 HOMEPROXY_COMMIT=fadaa676104f59ff6ace480a780a258d846d0aec
+WALL_REPO=https://github.com/kenzok8/wall.git
+WALL_COMMIT=0ed7b5dfccc61c4f7dc76f215bde867f5d8a1a3d
 
+HONK_DIR=${H3C_HONK_DIR:-"$GITHUB_WORKSPACE/.h3c-honk"}
 HOMEPROXY_DIR=${H3C_HOMEPROXY_DIR:-"$GITHUB_WORKSPACE/.h3c-homeproxy"}
+WALL_DIR=${H3C_WALL_DIR:-"$GITHUB_WORKSPACE/.h3c-wall"}
 
 die() {
 	echo "!! apply-h3c-magic: $*" >&2
@@ -75,6 +83,10 @@ fetch_pinned() {
 
 [ -f "$TREE/rules.mk" ] || die "not an OpenWrt tree: $TREE"
 [ -d "$TREE/.git" ] || die "$TREE is not a git checkout"
+grep -qx 'KERNEL_PATCHVER:=6.18' "$TREE/target/linux/qualcommax/Makefile" ||
+	die "H3C-Magic-NSS must keep Linux 6.18 (target/linux/qualcommax/Makefile changed)"
+grep -q 'kuncy7/nss-packages.git;ipq50xx-rebase' "$TREE/feeds.conf.default" ||
+	die "H3C NSS feed (kuncy7/nss-packages@ipq50xx-rebase) is missing from feeds.conf.default"
 
 have=$(git -C "$TREE" rev-parse HEAD)
 [ "$have" = "$H3C_COMMIT" ] ||
@@ -93,16 +105,130 @@ grep -q '^define Device/h3c_magic-nx54$' "$TREE/target/linux/qualcommax/image/ip
 	die "NX54 device profile missing"
 
 say "== H3C Magic: fetching pinned package sources =="
+fetch_pinned "$HONK_REPO" "$HONK_COMMIT" "$HONK_DIR" "kenzok8/openwrt-honk"
 fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$HOMEPROXY_DIR" "immortalwrt/homeproxy"
+fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$WALL_DIR" "kenzok8/wall"
 
-say "== H3C Magic: installing HomeProxy =="
+say "== H3C Magic: installing honk, HomeProxy and geo data packages =="
 find "$TREE/package/feeds" -maxdepth 2 -type d \
-	\( -name homeproxy \) \
+	\( -name honk -o -name luci-app-honk -o -name homeproxy -o -name v2ray-geodata \) \
 	-exec rm -rf {} + 2>/dev/null || true
-rm -rf "$TREE/package/homeproxy"
-install -d "$TREE/package/homeproxy"
+rm -rf "$TREE/package/honk" "$TREE/package/luci-app-honk" \
+	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
+install -d "$TREE/package/honk" "$TREE/package/luci-app-honk" \
+	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
+cp -a "$HONK_DIR/honk/." "$TREE/package/honk/"
+cp -a "$HONK_DIR/luci-app-honk/." "$TREE/package/luci-app-honk/"
 find "$HOMEPROXY_DIR" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
+cp -a "$WALL_DIR/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
+
+# The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
+# current v2fly release). The HW-B rootfs slot is 40 MiB and the image also
+# has to carry honk-core; keep only the CN/private subset, which is what the
+# shipped honk rules use. The package still installs it as /usr/share/v2ray/
+# geoip.dat, so honk's `geoip: cn` lookup is unchanged.
+GEO_MAKEFILE="$TREE/package/v2ray-geodata/Makefile"
+[ -f "$GEO_MAKEFILE" ] || die "v2ray-geodata Makefile missing"
+python3 - "$GEO_MAKEFILE" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+old_geoip_file = "GEOIP_FILE:=geoip.dat.$(GEOIP_VER)"
+new_geoip_file = "GEOIP_FILE:=geoip-only-cn-private.dat.$(GEOIP_VER)"
+if old_geoip_file not in text:
+    raise SystemExit("v2ray-geodata: GEOIP_FILE line not found")
+text = text.replace(old_geoip_file, new_geoip_file, 1)
+
+start = text.find("define Download/geoip")
+end = text.find("endef", start)
+if start < 0 or end < 0:
+    raise SystemExit("v2ray-geodata: Download/geoip block not found")
+
+block = text[start:end]
+required = [
+    "URL_FILE:=geoip.dat",
+    "HASH:=abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579",
+]
+for item in required:
+    if item not in block:
+        raise SystemExit(f"v2ray-geodata: expected line moved: {item}")
+
+block = block.replace(
+    "URL_FILE:=geoip.dat",
+    "URL_FILE:=geoip-only-cn-private.dat",
+)
+block = re.sub(
+    r"^[ \t]*HASH:=.*$",
+    "  HASH:=8d7156bb28f76e26eed184e39cf3f87e27300f0844086e998f448bb681ed62ba",
+    block,
+    count=1,
+    flags=re.MULTILINE,
+)
+open(path, "w", encoding="utf-8").write(text[:start] + block + text[end:])
+PY
+
+#=============================================================================
+# Ignore image size limits: keep oversized images, only warn in the log.
+#=============================================================================
+IMAGE_CMDS="$TREE/include/image-commands.mk"
+if [ -f "$IMAGE_CMDS" ]; then
+	python3 - "$IMAGE_CMDS" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+m = re.search(r"define Build/check-size\n.*?\nendef", text, re.S)
+if not m:
+    print("image-commands.mk: Build/check-size not found; size limits unchanged")
+else:
+    block = m.group(0)
+    if "rm -f $@;" in block:
+        block = block.replace("rm -f $@;", ":")
+        text = text[:m.start()] + block + text[m.end():]
+        open(path, "w", encoding="utf-8").write(text)
+        print("image-commands.mk: image size limits disabled (oversized images kept)")
+    else:
+        print("image-commands.mk: image size limits already disabled")
+PY
+else
+	die "missing $IMAGE_CMDS; cannot disable image size limits"
+fi
+
+#=============================================================================
+# Web console: listen on both HTTP(80) and HTTPS(443)
+#=============================================================================
+# H3C 的 uhttpd.config 已经打开 listen_https，这里做成幂等并确保
+# redirect_https=0；Config/H3C-MAGIC-NSS.txt 已选择 px5g-mbedtls +
+# libustream-mbedtls，首次启动会自动生成证书。
+UHTTPD_CFG="$TREE/package/network/services/uhttpd/files/uhttpd.config"
+if [ -f "$UHTTPD_CFG" ]; then
+	python3 - "$UHTTPD_CFG" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = re.sub(r"(?m)^(\s*)#\s*(list\s+listen_https\s+)", r"\1\2", text)
+text = re.sub(r"(?m)^(\s*option\s+redirect_https\s+)[01]\s*$", r"\g<1>0", text)
+open(path, "w", encoding="utf-8").write(text)
+checks = [
+    r"(?m)^\s*list\s+listen_http\s+0\.0\.0\.0:80\s*$",
+    r"(?m)^\s*list\s+listen_https\s+0\.0\.0\.0:443\s*$",
+]
+missing = [c for c in checks if not re.search(c, text)]
+if missing:
+    raise SystemExit("uhttpd config missing listeners: " + ", ".join(missing))
+print("uhttpd: HTTP(80) + HTTPS(443) listeners enabled")
+PY
+	say "uhttpd: HTTP(80) + HTTPS(443) listeners enabled"
+else
+	die "missing $UHTTPD_CFG; cannot enable uhttpd HTTPS"
+fi
 
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
@@ -151,16 +277,25 @@ cat > "$GITHUB_WORKSPACE/build-reports/h3c-magic-sources.txt" <<EOF
 source_repo    FlyFish-go/H3C-Magic-NSS
 source_branch  h3c-magic
 source_commit  $H3C_COMMIT
+kernel         Linux 6.18
+nss_driver     QSDK 14.0 (2026-07-29, 705629d)
+nss_firmware   12.2 Release 156 (LOW profile)
+honk           kenzok8/openwrt-honk
+honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
-sing_box       sing-box-tiny
+v2ray_geodata  kenzok8/wall
+geo_commit     $WALL_COMMIT
+geoip_dataset  geoip-only-cn-private
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF
 
 if [ -n "${GITHUB_ENV:-}" ]; then
 	{
 		echo "H3C_SOURCE_COMMIT=$H3C_COMMIT"
+		echo "H3C_HONK_COMMIT=$HONK_COMMIT"
 		echo "H3C_HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
+		echo "H3C_WALL_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi
 

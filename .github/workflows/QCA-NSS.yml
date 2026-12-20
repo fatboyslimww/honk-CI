@@ -3,13 +3,15 @@
 #
 # QCA-NSS: the NSS-firmware build of every supported Qualcomm target.
 #
-# Source: VIKINGYFY/immortalwrt@main (NSS firmware branch).
+# Source: immortalwrt/immortalwrt@v25.12.2 (Linux 6.12) plus
+# Scripts/apply-qca-nss.sh, which layers on the qosmio/nss-packages
+# NSS-12.5-K6.x feed (QSDK 12.5) and the matching Linux 6.12 kernel patches.
 #
 # This is the NSS-firmware flavour of the same four IPQ60xx/IPQ807x configs
-# that QCA-PPE builds from @owrt; here they come from @main with the NSS
-# firmware stack.
+# that QCA-PPE builds from the same v25.12.2 tree. QCA-PPE keeps the mainline
+# flowtable path; QCA-NSS adds qca-nss-drv/qca-nss-ecm/nss-firmware.
 #
-#   IPQ60XX / IPQ807x   both flavours: owrt (PPE, QCA-PPE) and main (NSS, here)
+#   IPQ60XX / IPQ807x   both flavours: mainline PPE (QCA-PPE) and NSS (here)
 #   IPQ95xx             not built: upstream qualcommbe fails on kmod-ath12k
 #                       (same reason as QCA-PPE); Config/IPQ95XX.txt stays.
 #
@@ -50,8 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         CONFIG: [IPQ60XX-WIFI-YES, IPQ60XX-WIFI-NO, IPQ807X-WIFI-YES, IPQ807X-WIFI-NO]
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [main]
+        SOURCE: [immortalwrt/immortalwrt]
+        BRANCH: [v25.12.2]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:
@@ -66,4 +68,5 @@ jobs:
       WRT_BRANCH: ${{ matrix.BRANCH }}
       WRT_SOURCE: ${{ matrix.SOURCE }}
       WRT_PACKAGE: ${{ inputs.PACKAGE }}
+      WRT_NSS_OVERLAY: true
       WRT_TEST: ${{ inputs.TEST || false }}

@@ -4,9 +4,9 @@
 # QCA-PPE: Qualcommax IPQ60xx / IPQ807x + Qualcommbe IPQ53xx on the mainline
 # PPE path.
 #
-# Source: VIKINGYFY/immortalwrt@owrt -- the same branch and the same Config/*.txt
-# files upstream uses in its own QCA-ALL workflow, so a device list change there
-# is picked up here by copying the config.
+# Source: immortalwrt/immortalwrt@v25.12.2 -- the same Config/*.txt files the
+# stable tree and its upstream QCA workflow use, so a device-list change is
+# picked up here by copying the config.
 #
 # IPQ53xx / IPQ95xx are not built yet. Their device profiles require
 # kmod-ath12k, but the generated package config hides that kmod on qualcommbe
@@ -15,7 +15,8 @@
 # Config/IPQ53XX.txt and Config/IPQ95XX.txt stay in the repo; put them back in
 # the matrix once upstream lifts that restriction.
 #
-# The NSS-firmware counterpart is QCA-NSS (IPQ95xx, branch main).
+# The NSS-firmware counterpart is QCA-NSS (same configs, ImmortalWrt v25.12.2
+# plus the QCA NSS overlay and qosmio/nss-packages QSDK 12.5).
 # The eBPF datapath (this repo's ebpf/) is X86/ROCKCHIP only and is never
 # installed on these targets; their acceleration is kernel flow offloading.
 
@@ -54,8 +55,8 @@ jobs:
       fail-fast: false
       matrix:
         CONFIG: [IPQ60XX-WIFI-YES, IPQ60XX-WIFI-NO, IPQ807X-WIFI-YES, IPQ807X-WIFI-NO]
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [owrt]
+        SOURCE: [immortalwrt/immortalwrt]
+        BRANCH: [v25.12.2]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:

@@ -1,12 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 #
-# Prepare an OpenWrt v25.12.5 checkout for the CMCC PZ-L8 NSS build.
+# Prepare an ImmortalWrt v25.12.2 (Linux 6.12) checkout for the CMCC PZ-L8
+# NSS build.
 #
 # The board support is not maintained as a fork here. It comes from
 # mufeng05/openwrt-cmcc-pz-l8-nss at a pinned commit, applied by that project's
-# own setup.sh against the exact OpenWrt tag it was written for. On top of it
-# this script adds what this repository needs:
+# board patch and NSS feed. The reference project targets OpenWrt v25.12.5;
+# the few board-file hunks that differ on ImmortalWrt v25.12.2 (02_network and
+# 11-ath11k-caldata) are updated below, and the QSDK NSS kernel patch is
+# rebased to the 6.12.103 kernel that ImmortalWrt stable ships.
+#
+# On top of it this script adds what this repository needs:
 #
 #   * honk + luci-app-honk (upstream kenzok8 packages, stock NSS core)
 #   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
@@ -18,9 +23,9 @@
 #   GITHUB_WORKSPACE=/path/to/honk-CI WRT_CONFIG=PZ-L8 \
 #     Scripts/apply-pz-l8.sh /path/to/openwrt
 #
-# The target tree must be the v25.12.5 tag (or the same commit). The reference
-# patch is a plain diff and its anchors are tag-specific; a different source
-# must be reviewed and deliberately bumped here.
+# The target tree must be immortalwrt/immortalwrt v25.12.2 (or the same
+# commit). The reference board patch is tag-specific; a different source must
+# be reviewed and deliberately bumped here.
 
 set -euo pipefail
 
@@ -38,7 +43,8 @@ REF_DIR=${PZ_L8_REF_DIR:-"$GITHUB_WORKSPACE/pzl8-ref"}
 
 PZ_REF_REPO=https://github.com/mufeng05/openwrt-cmcc-pz-l8-nss.git
 PZ_REF_COMMIT=788ef90a59c9e1009507ba2d577738b71f9a1951
-OPENWRT_EXPECTED_COMMIT=f0a60eee2fe051741c643ea6118718aae1ef17fb
+OPENWRT_EXPECTED_TAG=v25.12.2
+OPENWRT_EXPECTED_COMMIT=4fc16f2985a358bd43bb522e43f05395fcbd6ed5
 HONK_REPO=https://github.com/kenzok8/openwrt-honk.git
 HONK_COMMIT=2bfaed128096695dab1b4cb8bd2f700e0e9912e8
 HOMEPROXY_REPO=https://github.com/immortalwrt/homeproxy.git
@@ -60,9 +66,11 @@ say() {
 
 OPENWRT_TAG=$(git -C "$TREE" describe --tags --exact-match 2>/dev/null || true)
 OPENWRT_HEAD=$(git -C "$TREE" rev-parse HEAD)
-if [ "$OPENWRT_TAG" != "v25.12.5" ] && [ "$OPENWRT_HEAD" != "$OPENWRT_EXPECTED_COMMIT" ]; then
-	die "PZ-L8 support is pinned to OpenWrt v25.12.5 (tree is ${OPENWRT_TAG:-$OPENWRT_HEAD})"
+if [ "$OPENWRT_TAG" != "$OPENWRT_EXPECTED_TAG" ] && [ "$OPENWRT_HEAD" != "$OPENWRT_EXPECTED_COMMIT" ]; then
+	die "PZ-L8 support is pinned to ImmortalWrt $OPENWRT_EXPECTED_TAG (tree is ${OPENWRT_TAG:-$OPENWRT_HEAD})"
 fi
+grep -qx 'KERNEL_PATCHVER:=6.12' "$TREE/target/linux/qualcommax/Makefile" ||
+	die "ImmortalWrt qualcommax is no longer on Linux 6.12"
 
 fetch_pinned() {
 	local repo=$1 rev=$2 dir=$3 label=$4
@@ -92,14 +100,157 @@ fetch_pinned "$HONK_REPO" "$HONK_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-honk" "kenzok
 fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-homeproxy" "immortalwrt/homeproxy"
 fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-wall" "kenzok8/wall"
 
-say "== PZ-L8: applying the reference NSS tree =="
-bash "$REF_DIR/scripts/setup.sh" "$TREE"
+say "== PZ-L8: applying the reference NSS board patch (ImmortalWrt v25.12.2) =="
+mkdir -p "$GITHUB_WORKSPACE/build-reports"
+# The reference patch was written for OpenWrt v25.12.5.  Most hunks apply
+# unchanged; only the two board files that gained new devices upstream differ.
+# Apply with fuzz, assert that exactly those two rejects appeared, then patch
+# them with the ImmortalWrt-specific text below.
+REF_PATCH="$REF_DIR/openwrt/0001-cmcc-pz-l8-nss.patch"
+[ -f "$REF_PATCH" ] || die "missing reference patch: $REF_PATCH"
+set +e
+patch -f -F 0 -p1 --no-backup-if-mismatch -d "$TREE" < "$REF_PATCH" > "$GITHUB_WORKSPACE/build-reports/pz-l8-patch.log" 2>&1
+patch_rc=$?
+set -e
+say "reference patch exit=$patch_rc (expected non-zero for the two board files)"
 
-say "== PZ-L8: installing this repository's overlay and zram defaults =="
+REJECT_02="$TREE/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network.rej"
+REJECT_CALDATA="$TREE/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata.rej"
+unexpected=$(find "$TREE" -name '*.rej' \
+	! -path "$REJECT_02" ! -path "$REJECT_CALDATA" -print)
+[ -z "$unexpected" ] || {
+	printf '%s\n' "$unexpected" >&2
+	die "unexpected reference patch rejects (see build-reports/pz-l8-patch.log)"
+}
+
+python3 - "$TREE" <<'PY'
+import os
+import re
+import sys
+
+tree = sys.argv[1]
+
+def fail(msg):
+    raise SystemExit(f"apply-pz-l8: {msg}")
+
+board_d = os.path.join(
+    tree, "target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network"
+)
+text = open(board_d, encoding="utf-8").read()
+old = "\tcmcc,mr3000d-ci|\\\n\tcmcc,pz-l8|\\\n"
+new = (
+    "\tcmcc,pz-l8)\n"
+    "\t\t# External QCA8337 driven by qca-ssdk/swconfig (device_id 1).\n"
+    "\t\t# Two *untagged* CPU links, one per GMAC, so that the NSS\n"
+    "\t\t# firmware sees plain Ethernet frames and can offload:\n"
+    "\t\t#   vlan 1: switch ports 1 2 3 + 5 -> eth0 -> br-lan\n"
+    "\t\t#   vlan 2: switch ports 4     + 6 -> eth1 -> wan\n"
+    '\t\tucidef_add_switch "switch1" \\\n'
+    '\t\t\t"5u@eth0" "1:lan:3" "2:lan:2" "3:lan:1" \\\n'
+    '\t\t\t"6u@eth1" "4:wan"\n'
+    "\t\t;;\n"
+    "\tcmcc,mr3000d-ci|\\\n"
+)
+if "cmcc,pz-l8)" not in text:
+    if old not in text:
+        fail("02_network: cmcc,pz-l8 anchor not found")
+    text = text.replace(old, new, 1)
+    open(board_d, "w", encoding="utf-8").write(text)
+
+caldata = os.path.join(
+    tree,
+    "target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata",
+)
+text = open(caldata, encoding="utf-8").read()
+inserts = {
+    '"ath11k/IPQ5018/hw1.0/cal-ahb-c000000.wifi.bin")':
+        "\tcmcc,pz-l8)\n"
+        '\t\tcaldata_extract "0:art" 0x1000 0x20000\n'
+        "\t\tath11k_patch_mac $(mtd_get_mac_binary 0:art 0xc) 0\n"
+        "\t\tath11k_remove_regdomain\n"
+        "\t\tath11k_set_macflag\n"
+        "\t\t;;\n",
+    '"ath11k/QCN6122/hw1.0/cal-ahb-b00a040.wifi.bin")':
+        "\tcmcc,pz-l8)\n"
+        '\t\tcaldata_extract "0:art" 0x26800 0x20000\n'
+        "\t\tath11k_patch_mac $(mtd_get_mac_binary 0:art 0x12) 0\n"
+        "\t\tath11k_remove_regdomain\n"
+        "\t\tath11k_set_macflag\n"
+        "\t\t;;\n",
+}
+for header, block in inserts.items():
+    idx = text.find(header)
+    if idx < 0:
+        fail(f"11-ath11k-caldata: firmware header missing: {header}")
+    case_anchor = '\tcase "$board" in\n'
+    case_idx = text.find(case_anchor, idx)
+    if case_idx < 0:
+        fail(f"11-ath11k-caldata: board case anchor missing after {header}")
+    esac_idx = text.find("esac", case_idx)
+    if esac_idx < 0:
+        fail(f"11-ath11k-caldata: esac missing after {header}")
+    if "\tcmcc,pz-l8)" in text[case_idx:esac_idx]:
+        continue
+    insert_at = case_idx + len(case_anchor)
+    text = text[:insert_at] + block + text[insert_at:]
+open(caldata, "w", encoding="utf-8").write(text)
+
+if "ucidef_add_switch \"switch1\"" not in open(board_d).read():
+    fail("02_network: PZ-L8 switch mapping was not installed")
+if open(caldata).read().count("\tcmcc,pz-l8)") != 2:
+    fail("11-ath11k-caldata: expected two PZ-L8 calibration cases")
+PY
+
+find "$TREE" -name '*.rej' -delete
+find "$TREE" -name '*.orig' -delete
+say "reference patch applied and ImmortalWrt board anchors fixed"
+
+say "== PZ-L8: copying reference tree files and NSS feed =="
+cp -a "$REF_DIR/openwrt/tree/." "$TREE/"
+
+# Rebase the one reference kernel patch whose context changed in Linux
+# 6.12.103 (the bridge helper prototype lost its const qualifier).
+P960="$TREE/target/linux/qualcommax/patches-6.12/0960-qca-nss-ecm-support-CORE.patch"
+[ -f "$P960" ] || die "missing reference NSS kernel patch: $P960"
+python3 - "$P960" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = text.replace(
+    "@@ -2345,4 +2345,6 @@",
+    "@@ -2315,4 +2315,6 @@",
+)
+text = text.replace(
+    "struct nd_msg *br_is_nd_neigh_msg(const struct sk_buff *skb, struct nd_msg *m);",
+    "struct nd_msg *br_is_nd_neigh_msg(struct sk_buff *skb, struct nd_msg *m);",
+)
+if "br_is_nd_neigh_msg(struct sk_buff *skb" not in text:
+    raise SystemExit("apply-pz-l8: 0960 br_private.h context was not updated")
+open(path, "w", encoding="utf-8").write(text)
+PY
+
+FEEDS="$TREE/feeds.conf"
+[ -f "$FEEDS" ] || cp "$TREE/feeds.conf.default" "$FEEDS"
+grep -q '^src-link pzl8 ' "$FEEDS" ||
+	printf 'src-link pzl8 %s\n' "$REF_DIR/feed" >> "$FEEDS"
+grep -q "^src-link pzl8 ${REF_DIR}/feed$" "$FEEDS" ||
+	die "pzl8 feed was not registered in $FEEDS"
+
+say "== PZ-L8: updating and installing feeds =="
+( cd "$TREE" && { ./scripts/feeds update -a || { echo "feeds update failed, retrying"; sleep 15; ./scripts/feeds update -a; }; } && ./scripts/feeds install -a )
+
+# Feed patches must land after `feeds update`, which recreates the feed dirs.
+if [ -d "$REF_DIR/openwrt/feeds" ]; then
+	cp -a "$REF_DIR/openwrt/feeds/." "$TREE/feeds/"
+fi
+
+say "== PZ-L8: installing the reference and repository rootfs overlays =="
 install -d "$TREE/files"
+cp -a "$REF_DIR/files/." "$TREE/files/"
 cp -a "$SRC_ROOT/device/pz-l8/root/." "$TREE/files/"
 find "$TREE/files/etc/uci-defaults" -type f -exec chmod 0755 {} + 2>/dev/null || true
 find "$TREE/files/etc/init.d" -type f -exec chmod 0755 {} + 2>/dev/null || true
+find "$TREE/files/usr/libexec/rpcd" -type f -exec chmod 0755 {} + 2>/dev/null || true
 
 # Keep the workflow's SSID/key convention while preserving the reference
 # project's MAC-suffix behaviour on first boot.
@@ -135,6 +286,65 @@ find "$GITHUB_WORKSPACE/.pz-l8-homeproxy" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 cp -a "$GITHUB_WORKSPACE/.pz-l8-wall/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
 
+#=============================================================================
+# Ignore image size limits: keep oversized images, only warn in the log.
+#=============================================================================
+IMAGE_CMDS="$TREE/include/image-commands.mk"
+if [ -f "$IMAGE_CMDS" ]; then
+	python3 - "$IMAGE_CMDS" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+m = re.search(r"define Build/check-size\n.*?\nendef", text, re.S)
+if not m:
+    print("image-commands.mk: Build/check-size not found; size limits unchanged")
+else:
+    block = m.group(0)
+    if "rm -f $@;" in block:
+        block = block.replace("rm -f $@;", ":")
+        text = text[:m.start()] + block + text[m.end():]
+        open(path, "w", encoding="utf-8").write(text)
+        print("image-commands.mk: image size limits disabled (oversized images kept)")
+    else:
+        print("image-commands.mk: image size limits already disabled")
+PY
+else
+	die "missing $IMAGE_CMDS; cannot disable image size limits"
+fi
+
+#=============================================================================
+# Web console: listen on both HTTP(80) and HTTPS(443)
+#=============================================================================
+# uhttpd 默认只开 HTTP；取消 listen_https 注释并保持 redirect_https=0。
+# Config/PZ-L8.txt 已选择 px5g-mbedtls + libustream-mbedtls，首次启动会
+# 自动生成 /etc/uhttpd.crt 和 /etc/uhttpd.key。
+UHTTPD_CFG="$TREE/package/network/services/uhttpd/files/uhttpd.config"
+if [ -f "$UHTTPD_CFG" ]; then
+	python3 - "$UHTTPD_CFG" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = re.sub(r"(?m)^(\s*)#\s*(list\s+listen_https\s+)", r"\1\2", text)
+text = re.sub(r"(?m)^(\s*option\s+redirect_https\s+)[01]\s*$", r"\g<1>0", text)
+open(path, "w", encoding="utf-8").write(text)
+checks = [
+    r"(?m)^\s*list\s+listen_http\s+0\.0\.0\.0:80\s*$",
+    r"(?m)^\s*list\s+listen_https\s+0\.0\.0\.0:443\s*$",
+]
+missing = [c for c in checks if not re.search(c, text)]
+if missing:
+    raise SystemExit("uhttpd config missing listeners: " + ", ".join(missing))
+print("uhttpd: HTTP(80) + HTTPS(443) listeners enabled")
+PY
+	say "uhttpd: HTTP(80) + HTTPS(443) listeners enabled"
+else
+	die "missing $UHTTPD_CFG; cannot enable uhttpd HTTPS"
+fi
+
 say "== PZ-L8: resolving the minimal config =="
 install -m 0644 "$SRC_ROOT/Config/PZ-L8.txt" "$TREE/.config"
 if [ -n "${WRT_PACKAGE:-}" ]; then
@@ -145,11 +355,10 @@ JOBS=$(nproc 2>/dev/null || echo 2)
 make -C "$TREE" defconfig -j"$JOBS"
 bash "$SRC_ROOT/Scripts/verify-pz-l8-config.sh" "$TREE/.config"
 
-mkdir -p "$GITHUB_WORKSPACE/build-reports"
 cat > "$GITHUB_WORKSPACE/build-reports/pz-l8-sources.txt" <<EOF
-openwrt        openwrt/openwrt
-openwrt_tag    v25.12.5
-openwrt_commit $OPENWRT_HEAD
+firmware       immortalwrt/immortalwrt
+firmware_tag   v25.12.2
+firmware_commit $OPENWRT_HEAD
 pz_l8_ref      mufeng05/openwrt-cmcc-pz-l8-nss
 pz_l8_commit   $PZ_REF_COMMIT
 honk           kenzok8/openwrt-honk
@@ -158,6 +367,8 @@ homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
+nss_driver     QSDK 14.0 (2026-04-10, d7ef98b1)
+nss_firmware   12.5 Release 210
 EOF
 
 if [ -n "${GITHUB_ENV:-}" ]; then

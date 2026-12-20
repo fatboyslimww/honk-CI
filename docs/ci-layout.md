@@ -6,12 +6,13 @@ Last updated: 2026-12-20
 
 | Layer | Source | Notes |
 |---|---|---|
-| Firmware | `VIKINGYFY/immortalwrt` | the upstream tree, unchanged. Branch decides the flavour (see below). |
+| Firmware | `immortalwrt/immortalwrt` | latest stable tag `v25.12.2` (Linux 6.12), unchanged. H3C is the one pinned 6.18 exception. |
+| QCA-NSS overlay | **this repository, `device/qca-nss/`** + `qosmio/nss-packages@NSS-12.5-K6.x` | `Scripts/apply-qca-nss.sh` adds the Linux 6.12 NSS kernel patches, DTS nodes and qosmio feed for QCA-NSS builds only (`WRT_NSS_OVERLAY=true`). QCA-PPE keeps the mainline flowtable path. |
 | eBPF datapath | **this repository, `ebpf/`** | copied into `wrt/package/ebpf/` by `Scripts/Packages.sh`, for X86/ROCKCHIP only. |
 | DPD source snapshot | `kwrum1/dpd-fw@c81b416db40b` (pinned) | `Scripts/Fetch-DPD.sh` copies `packaging/{router-dataplane,dpdfwd}/{src,files}`. This is the last `arm` snapshot compatible with the legacy TC/eBPF Makefiles; newer `arm` switched to `kmod-dpd-kmod`/`dpd-ctl`. |
 | Board additions | **this repository, `device/nsy-g68-plus/`** | kernel/U-Boot DTS, defconfig and the 913 dwmac-rk patch, plus anchored `02_network` interface/MAC cases, copied into the cloned tree by `Scripts/apply-nsy-g68.sh` (ROCKCHIP only). |
-| PZ-L8 NSS board tree | `mufeng05/openwrt-cmcc-pz-l8-nss` (pinned) | `Scripts/apply-pz-l8.sh` applies that project's `setup.sh` to `openwrt/openwrt@v25.12.5`, then installs this repository's minimal honk/zram config. |
-| H3C Magic NSS board tree | `FlyFish-go/H3C-Magic-NSS@h3c-magic` (pinned) | Full OpenWrt main + `stmmac`/NSS tree. `Scripts/apply-h3c-magic.sh` verifies the pinned commit, installs HomeProxy and writes the two-device config. |
+| PZ-L8 NSS board tree | `mufeng05/openwrt-cmcc-pz-l8-nss` (pinned) | `Scripts/apply-pz-l8.sh` applies that project's board patch and QSDK 14.0 NSS feed to `immortalwrt/immortalwrt@v25.12.2`, fixes the two board-file anchors changed upstream, then installs this repository's minimal honk/HomeProxy/zram config. |
+| H3C Magic NSS board tree | `FlyFish-go/H3C-Magic-NSS@h3c-magic` (pinned, Linux 6.18) | Full OpenWrt main + `stmmac`/NSS tree. `Scripts/apply-h3c-magic.sh` verifies the pinned commit and Linux 6.18, installs honk + HomeProxy + geo data, reduces geoip to CN/private and writes the two-device config. |
 | Third-party packages | cloned by `Scripts/Packages.sh` | aurora theme, honk (upstream `kenzok8/openwrt-honk@main`; x86/RK additionally receive `patches/honk/honk-x86rk.patch`), `immortalwrt/homeproxy`, v2ray-geodata, partexp. The runtime `sing-box` package comes from the normal packages feed. |
 
 There is no second copy of the datapath anywhere: the firmware repo is
@@ -26,28 +27,28 @@ commit, runs the netns e2e (EIM, EIF/full cone, ICMP, 20 MB TCP), and only then
 publishes the `einat-p2` release. This repository only downloads the binary
 (`ebpf/einat-ebpf/Makefile` pins the URL and both sha256 values).
 
-## Branches and what they mean
+## Sources and what they mean
 
-| Branch | Meaning | Built by |
+| Source / ref | Meaning | Built by |
 |---|---|---|
-| `owrt` | mainline tree, **PPE** flow offload (kernel flowtable) | EBPF-WRT-ALL, ROCKCHIP, MTK-ALL, RASPBERRYPI, QCA-PPE |
-| `main` | Qualcomm **NSS firmware** variant (`qca-nss-drv`) | QCA-NSS |
-| `v25.12.5` (`openwrt/openwrt`) | official OpenWrt stable tag used by the PZ-L8 NSS project | PZ-L8 |
-| `h3c-magic` (`FlyFish-go/H3C-Magic-NSS`) | OpenWrt main + IPQ5018 `stmmac`/NSS and H3C board support | H3C-MAGIC-NSS |
+| `immortalwrt/immortalwrt@v25.12.2` | ImmortalWrt latest stable (Linux 6.12) | EBPF-WRT-ALL, ROCKCHIP, MTK-ALL, RASPBERRYPI, QCA-PPE, QCA-NSS, PZ-L8, WRT-TEST |
+| `immortalwrt/immortalwrt@v25.12.2` + `device/qca-nss/` | stable tree + Qualcomm NSS driver/ECM (QSDK 12.5) | QCA-NSS |
+| `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` | stable tree + PZ-L8 board support and QSDK 14.0 NSS | PZ-L8 |
+| `h3c-magic` (`FlyFish-go/H3C-Magic-NSS`) | pinned 6.18 tree + IPQ5018 `stmmac`/NSS and H3C board support | H3C-MAGIC-NSS |
 
 ## Workflows
 
 | Workflow | Configs | Source | Purpose |
 |---|---|---|---|
-| `EBPF-WRT-ALL` | X86 | `@owrt` | the x86 eBPF image (datapath from `ebpf/`) |
-| `QCA-PPE` | IPQ60XX / IPQ807X (wifi yes/no) | `@owrt` | **PPE** variant |
-| `QCA-NSS` | IPQ60XX / IPQ807X (same four configs) | `@main` | **NSS firmware** variant |
-| `PZ-L8` | PZ-L8 | official OpenWrt `v25.12.5` + pinned NSS board support | NSS image with honk, HomeProxy, luci-light and zram |
-| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS@h3c-magic` | IPQ5018 `stmmac` + NSS image, HomeProxy + sing-box-tiny, zram |
-| `MTK-ALL` | MEDIATEK-WIFI-YES/NO | `@owrt` | MediaTek |
-| `RASPBERRYPI` | RASPBERRYPI-3 / -4 / -5 | `@owrt` | Raspberry Pi 3/4/5 (bcm27xx), stock package set |
-| `ROCKCHIP` | ROCKCHIP | `@owrt` (selectable when dispatched by hand) | the Rockchip eBPF image (same stack as X86), including the out-of-tree NSY G68-PLUS board support |
-| `WRT-TEST` | one config, by hand | `owrt` or `main` | reproduce a single build |
+| `EBPF-WRT-ALL` | X86 | ImmortalWrt `v25.12.2` | the x86 eBPF image (datapath from `ebpf/`) |
+| `QCA-PPE` | IPQ60XX / IPQ807X (wifi yes/no) | ImmortalWrt `v25.12.2` | **PPE** / flowtable variant |
+| `QCA-NSS` | IPQ60XX / IPQ807X (same four configs) | ImmortalWrt `v25.12.2` + QCA NSS overlay | **NSS firmware** variant (QSDK 12.5) |
+| `PZ-L8` | PZ-L8 | ImmortalWrt `v25.12.2` + mufeng05 NSS | QSDK 14.0 NSS image with honk, HomeProxy, luci-light and zram |
+| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS` (Linux 6.18) | IPQ5018 `stmmac` + QSDK 14.0 NSS image, honk, HomeProxy, CN/private geoip, zram |
+| `MTK-ALL` | MEDIATEK-WIFI-YES/NO | ImmortalWrt `v25.12.2` | MediaTek |
+| `RASPBERRYPI` | RASPBERRYPI-3 / -4 / -5 | ImmortalWrt `v25.12.2` | Raspberry Pi 3/4/5 (bcm27xx), stock package set |
+| `ROCKCHIP` | ROCKCHIP | ImmortalWrt `v25.12.2` | the Rockchip eBPF image (same stack as X86), including the out-of-tree NSY G68-PLUS board support |
+| `WRT-TEST` | one config, by hand | ImmortalWrt `v25.12.2` | reproduce a single build |
 
 Automation, restored to the upstream shape (the H3C pipeline stays manual until
 hardware validation):
@@ -78,16 +79,17 @@ rebuilding it.
 
 ## Housekeeping rules
 
-* Do not re-add the `flow_offloading -> 0` edit outside the X86/ROCKCHIP block
-  in `Scripts/Handles.sh`: IPQ/MTK acceleration *is* the flowtable. The script
-  asserts this at build time and prints `offload: <CONFIG> keeps ...`.
+* `flow_offloading -> 0` is applied for X86/ROCKCHIP (eBPF) and for
+  `WRT_NSS_OVERLAY` builds (qca-nss/ECM). QCA-PPE and MTK keep the kernel
+  flowtable enabled. `Scripts/Handles.sh` asserts both directions at build time.
 * Do not point a regular workflow back at a fork of immortalwrt: the firmware
-  source is upstream, the datapath is `ebpf/`. The NSS exceptions are the
-  explicitly pinned PZ-L8 and H3C trees, each with its own apply script.
+  source is upstream stable, the datapath is `ebpf/` (or the NSS overlay for
+  QCA-NSS). The board-specific NSS exceptions are PZ-L8 and H3C, each with its
+  own apply script.
 * Out-of-tree boards stay in `device/<board>/` and are wired in by an anchored,
   fail-hard script (`Scripts/apply-nsy-g68.sh`). Do not copy them into the
   upstream tree as a permanent fork, and do not weaken the version guards when
-  upstream bumps Rockchip 6.18 / U-Boot 2026.10 without re-checking the DTS.
+  upstream bumps Rockchip 6.12 / U-Boot 2025.10 without re-checking the DTS.
   Network ports and MAC assignment must stay a case added to upstream
   `02_network`; do not install a second board.d script that inherits `eth0`.
 * Third-party clones live in `Scripts/Packages.sh` and must be listed in

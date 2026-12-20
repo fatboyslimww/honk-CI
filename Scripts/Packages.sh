@@ -242,7 +242,7 @@ X86|ROCKCHIP)
 		echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 		echo "!! FATAL: $EBPF_ROOT/router-dataplane not found."
 		echo "!! This repository must carry ebpf/router-dataplane (it is the"
-		echo "!! datapath source; the firmware tree is upstream VIKINGYFY/immortalwrt)."
+		echo "!! datapath source; the firmware tree is ImmortalWrt v25.12.2)."
 		echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 		exit 1
 	fi

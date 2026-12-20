@@ -1,32 +1,35 @@
 # DPD-FW-WRT
 
 在 [VIKINGYFY/OpenWRT-CI](https://github.com/VIKINGYFY/OpenWRT-CI) 基础上做的
-ImmortalWrt 云编译：大部分目标使用上游 `VIKINGYFY/immortalwrt`，本仓库只加
-eBPF 数据面（`ebpf/`）、少量构建期改动和 X86/RK 的专属 UI/插件。
-**PZ-L8 和 H3C-MAGIC-NSS 例外**：它们的板级/NSS 支持来自独立的上游树，
-使用固定 commit 和独立工作流，不经过 `WRT-CORE`。
+ImmortalWrt 云编译：常规目标统一使用上游 ImmortalWrt 最新稳定版
+`immortalwrt/immortalwrt@v25.12.2`（Linux 6.12），本仓库只加 eBPF 数据面
+（`ebpf/`）、少量构建期改动和 X86/RK 的专属 UI/插件。
+**NSS 目标**：`QCA-NSS` 在同一稳定树上叠加 `device/qca-nss/` 与
+`qosmio/nss-packages`（QSDK 12.5）；`PZ-L8` 使用稳定树 + `mufeng05` 的
+QSDK 14.0 板级/NSS 支持；`H3C-MAGIC-NSS` 则固定使用 Linux 6.18 的
+`FlyFish-go/H3C-Magic-NSS` 树，以保证 `stmmac + NSS` 数据面生效。
 
 数据面本身（DPD、einat、honk p1 core）在 **[kwrum1/dpd-fw](https://github.com/kwrum1/dpd-fw)**
 编译发布，本仓库只下载产物。
 
-除 **H3C-MAGIC-NSS** 因 40 MiB 槽位限制只带 **HomeProxy（sing-box-tiny）** 外，
-其余设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；两者不要
-同时启用透明代理，按需二选一。同时安装会增加 rootfs 体积，256 MB / 40 MiB
-槽位的设备首次构建时请重点检查镜像大小。
+所有设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；
+两者不要同时启用透明代理，按需二选一。构建过程已忽略镜像大小限制，
+超限镜像会保留并发布。Web 控制台（uhttpd/LuCI）同时支持 HTTP(80) 与
+HTTPS(443)，首次启动自动生成自签证书。
 
 ## 型号
 
-| 工作流 | 配置 | 源码分支 | 数据面 | 说明 |
+| 工作流 | 配置 | 源码 | 数据面 | 说明 |
 |---|---|---|---|---|
-| `EBPF-WRT-ALL` | `X86` | `owrt` | DPD TC/eBPF + einat + honk p1 core | 专属 UI（`luci-app-ebpf`）、ACL/QoS/多 WAN 等插件 |
-| `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `owrt` | 内核 flowtable / PPE | 原版包、原版 honk |
-| `QCA-NSS` | 同上四个配置 | `main` | `qca-nss-drv` / ECM | 原版包、原版 honk |
-| `PZ-L8` | `PZ-L8` | `openwrt/openwrt@v25.12.5` | QSDK NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；honk + HomeProxy + zram + luci-light |
-| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS@h3c-magic`（固定 commit） | stmmac + NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；HomeProxy + sing-box-tiny + zram（槽位放不下 honk + HomeProxy）；**目前仅手动触发** |
-| `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `owrt` | 原版 | 原版包、原版 honk |
-| `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `owrt` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
-| `ROCKCHIP` | `ROCKCHIP` | `owrt`（手动可选） | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；手动运行时可改源码/分支/LAN IP |
-| `WRT-TEST` | 任选 | 任选 | 按配置 | 手动单型号/只出 `.config` |
+| `EBPF-WRT-ALL` | `X86` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 专属 UI（`luci-app-ebpf`）、ACL/QoS/多 WAN 等插件 |
+| `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 内核 flowtable / PPE | 原版包、原版 honk |
+| `QCA-NSS` | 同上四个配置 | `immortalwrt/immortalwrt@v25.12.2` + NSS overlay | `qca-nss-drv` / ECM（QSDK 12.5） | 内核 6.12 补丁 + `qosmio/nss-packages`；NSS 驱动生效 |
+| `PZ-L8` | `PZ-L8` | `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` NSS | QSDK 14.0 NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；honk + HomeProxy + zram + luci-light |
+| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；honk + HomeProxy + 精简 geo + zram；**目前仅手动触发** |
+| `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk |
+| `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
+| `ROCKCHIP` | `ROCKCHIP` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；Linux 6.12 + U-Boot 2025.10；含 NSY G68-PLUS |
+| `WRT-TEST` | 任选 | `immortalwrt/immortalwrt@v25.12.2` | 按配置 | 手动单型号/只出 `.config` |
 
 ROCKCHIP 构建在上游 armv8 设备之外额外加入了 **NSY G68-PLUS**
 （RK3568 + RTL8367S DSA 交换机）。板级 DTS、U-Boot defconfig、内核补丁，
@@ -36,7 +39,7 @@ ROCKCHIP 构建在上游 armv8 设备之外额外加入了 **NSY G68-PLUS**
 
 **PZ-L8** 是独立的 NSS 构建，不走 `WRT-CORE`：CMCC PZ-L8（IPQ5018 +
 QCA8337 + QCN6122）的板级、QSDK NSS 驱动和 256 MB pbuf 调优来自
-`mufeng05/openwrt-cmcc-pz-l8-nss`。工作流把官方 OpenWrt `v25.12.5` 与该
+`mufeng05/openwrt-cmcc-pz-l8-nss`。工作流把 ImmortalWrt `v25.12.2` 与该
 项目的固定 commit 一起使用，并只保留 `honk` / `luci-app-honk` /
 `luci-app-homeproxy`、LuCI 轻量组件、`zram-swap` 和必要的 NSS/WiFi 包。
 具体取舍见 `docs/pz-l8.md`。
@@ -45,14 +48,15 @@ QCA8337 + QCN6122）的板级、QSDK NSS 驱动和 256 MB pbuf 调优来自
 （不是 QSDK 的 `qca-nss-dp`/`qca-ssdk`），所以不能塞进现有 QCA-NSS 矩阵。
 工作流固定 `FlyFish-go/H3C-Magic-NSS` 的 `h3c-magic` 提交，只选 HW-B
 （`h3c_magic-rc3000-v1`）和 NX54（`h3c_magic-nx54`），并由
-`Scripts/apply-h3c-magic.sh` 加入 HomeProxy（`sing-box-tiny`）和 zram。
-honk-core + HomeProxy + 完整版 `sing-box` 会超过 40 / 45.25 MiB 系统槽位，
-因此 H3C 镜像不带 honk。
+`Scripts/apply-h3c-magic.sh` 加入 honk、HomeProxy、CN/private 版 geoip 和 zram。
+该树按用户要求保留 **Linux 6.18**（`stmmac` + QSDK 14.0 NSS 数据面依赖它），
+并写入非 SNAPSHOT 的版本信息（ImmortalWrt 25.12.2 / `h3c-magic-nss-6.18`）。
 具体取舍见 `docs/h3c-magic-nss.md`。首次真机验证通过前，该工作流只保留
-`workflow_dispatch`，不接 `Auto-Clean`。
+`workflow_dispatch`，不接 `Auto-Clean`。镜像大小限制已忽略，双代理和
+HTTP/HTTPS Web 控制台同时启用。
 
-IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：上游 `kmod-ath12k` 的依赖在
-`owrt`/`main` 上都未满足，镜像组装会失败。
+IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：稳定版 `v25.12.2` 上
+`kmod-ath12k` 的依赖仍未满足，镜像组装会失败。
 
 ## 发布形式
 
@@ -76,22 +80,23 @@ IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：上游 `kmod-ath12k` 的�
 
 ```
 Config/              各型号的 defconfig 片段
-device/              非上游设备的板级文件（目前为 NSY G68-PLUS）
+device/              非上游设备的板级文件（NSY G68-PLUS、QCA-NSS overlay）
 device/pz-l8/        PZ-L8 的 zram/运行期 overlay
 ebpf/                数据面包（X86/ROCKCHIP 专用）：router-dataplane、einat-ebpf、LuCI
 patches/honk/        X86/RK 的 honk 包源码补丁（core 由 dpd-fw 构建）
-Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-h3c-magic.sh
+Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-qca-nss.sh /
+                     apply-pz-l8.sh / apply-h3c-magic.sh
 .github/workflows/   薄工作流 + 公用核心 WRT-CORE.yml
 ```
 
 ## 维护
 
 - honk：`X86/ROCKCHIP` 用上游包 + `patches/honk/honk-x86rk.patch` + `kwrum1/dpd-fw` 的
-  `core-p1`；`IPQ/MTK` 用原版；`H3C-MAGIC-NSS` 因槽位限制不安装 honk。补丁只带
-  本项目改动的那部分，上游漂移会在 `Packages.sh` 直接报错。
+  `core-p1`；`IPQ/MTK` 和 `H3C-MAGIC-NSS` 用原版。补丁只带本项目改动的那部分，
+  上游漂移会在 `Packages.sh` 直接报错。
 - HomeProxy：`Scripts/Packages.sh` 从 `immortalwrt/homeproxy` 拉 `luci-app-homeproxy`，
   PZ-L8 / H3C 在各自 apply 脚本里按 commit 固定；运行时核心 `sing-box`
-  来自各源码树的 packages feed，H3C 因槽位限制改用 `sing-box-tiny`。
+  来自各源码树的 packages feed。
 - einat：二进制来自 `kwrum1/dpd-fw` 的 `einat-p2` release，哈希写死在
   `ebpf/einat-ebpf/Makefile`；返回码/回归由 dpd-fw 的 `einat` 工作流保证。
 - DPD 数据面源码由 `Scripts/Fetch-DPD.sh` 固定到 `c81b416db40b`：这是

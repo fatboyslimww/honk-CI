@@ -8,6 +8,10 @@
 # honk-x86rk.patch + p1 core. EBPF-WRT-ALL now builds X86 only, so RK is
 # built exactly once per scheduled run, here.
 #
+# Firmware source is ImmortalWrt stable v25.12.2 (Linux 6.12 + U-Boot
+# 2025.10); the out-of-tree NSY G68-PLUS files are added by
+# Scripts/apply-nsy-g68.sh.
+#
 # WRT_CONFIG must stay exactly "ROCKCHIP": Packages.sh / Handles.sh /
 # Settings.sh / WRT-CORE.yml select the eBPF stack by that literal name.
 #
@@ -28,15 +32,14 @@ on:
     inputs:
       SOURCE:
         description: 'Firmware source repository'
-        default: 'VIKINGYFY/immortalwrt'
+        default: 'immortalwrt/immortalwrt'
         required: true
         type: choice
         options:
-          - VIKINGYFY/immortalwrt
           - immortalwrt/immortalwrt
       BRANCH:
-        description: 'Source branch (owrt = mainline flowtable tree)'
-        default: 'owrt'
+        description: 'Source branch/tag (v25.12.2 = ImmortalWrt stable)'
+        default: 'v25.12.2'
         required: true
         type: string
       IP:
@@ -73,8 +76,8 @@ jobs:
       WRT_WORD: 12345678
       WRT_IP: ${{ inputs.IP || '192.168.10.1' }}
       WRT_PW: 无
-      WRT_REPO: https://github.com/${{ inputs.SOURCE || 'VIKINGYFY/immortalwrt' }}.git
-      WRT_BRANCH: ${{ inputs.BRANCH || 'owrt' }}
-      WRT_SOURCE: ${{ inputs.SOURCE || 'VIKINGYFY/immortalwrt' }}
+      WRT_REPO: https://github.com/${{ inputs.SOURCE || 'immortalwrt/immortalwrt' }}.git
+      WRT_BRANCH: ${{ inputs.BRANCH || 'v25.12.2' }}
+      WRT_SOURCE: ${{ inputs.SOURCE || 'immortalwrt/immortalwrt' }}
       WRT_PACKAGE: ${{ inputs.PACKAGE }}
       WRT_TEST: ${{ inputs.TEST || false }}

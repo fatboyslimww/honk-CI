@@ -3,9 +3,10 @@
 # PZ-L8: CMCC PZ-L8 (IPQ5018 + QCA8337 + QCN6122), QSDK NSS build.
 #
 # This target deliberately does not use WRT-CORE: the NSS board support comes
-# from mufeng05/openwrt-cmcc-pz-l8-nss, which is pinned to the official OpenWrt
-# v25.12.5 tree. Scripts/apply-pz-l8.sh applies that project's own setup.sh,
-# then adds this repository's minimal honk + zram configuration.
+# from mufeng05/openwrt-cmcc-pz-l8-nss, layered onto ImmortalWrt stable
+# v25.12.2 (Linux 6.12). Scripts/apply-pz-l8.sh applies that project's board
+# patch and QSDK 14.0 NSS feed, fixes the two board-file anchors that differ on
+# ImmortalWrt, then adds this repository's minimal honk/HomeProxy/zram config.
 #
 # The image keeps the NSS/ECM forwarding path and does NOT include the
 # X86/ROCKCHIP eBPF/DPD dataplane.
@@ -38,14 +39,15 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  OPENWRT_REF: v25.12.5
+  OPENWRT_REPO: immortalwrt/immortalwrt
+  OPENWRT_REF: v25.12.2
   WRT_SSID: OWRT
   WRT_WORD: 12345678
   WRT_IP: 192.168.10.1
 
 jobs:
   build:
-    name: PZ-L8 / OpenWrt v25.12.5
+    name: PZ-L8 / ImmortalWrt v25.12.2
     runs-on: ubuntu-24.04
     timeout-minutes: 240
 
@@ -72,10 +74,10 @@ jobs:
             unzip wget xz-utils zlib1g-dev zstd
           sudo timedatectl set-timezone "Asia/Shanghai" || true
 
-      - name: Checkout OpenWrt ${{ env.OPENWRT_REF }}
+      - name: Checkout ImmortalWrt ${{ env.OPENWRT_REF }}
         uses: actions/checkout@v4
         with:
-          repository: openwrt/openwrt
+          repository: ${{ env.OPENWRT_REPO }}
           ref: ${{ env.OPENWRT_REF }}
           path: openwrt
           fetch-depth: 1
@@ -88,7 +90,7 @@ jobs:
           bash Scripts/apply-pz-l8.sh "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
           echo "== resolved target =="
-          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_PACKAGE_(honk|luci-app-honk|zram-swap|kmod-zram)=' .config
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-homeproxy|sing-box|zram-swap|kmod-zram|uhttpd|px5g-mbedtls|kmod-qca-nss-drv|kmod-qca-nss-ecm|nss-firmware-ipq50xx)=' .config
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -129,12 +131,6 @@ jobs:
               "$UBI" "$OUT" ${EXTRA:+"$EXTRA"}
             SIZE=$(stat -c %s "$OUT")
             echo "$(basename "$OUT"): $SIZE bytes"
-            if [ "$SIZE" -gt 33554432 ]; then
-              # The historical 32 MiB U-Boot recovery budget is intentionally
-              # ignored for this image; keep the warning visible but do not
-              # fail the build.
-              echo "::warning::$(basename "$OUT") is $SIZE bytes, above the historical U-Boot 32 MiB limit; continuing"
-            fi
             ( cd "$FIRMWARE" && sha256sum -b "$(basename "$OUT")" >> sha256sums )
           }
 
@@ -155,7 +151,7 @@ jobs:
             head -1 | awk '{print $3}')
           cat > "$FIRMWARE/provenance-PZ-L8.txt" <<EOF
           config          PZ-L8
-          source          openwrt/openwrt
+          source          immortalwrt/immortalwrt
           branch          ${OPENWRT_REF}
           commit          ${OPENWRT_COMMIT}
           pz_l8_ref       mufeng05/openwrt-cmcc-pz-l8-nss
@@ -227,7 +223,7 @@ jobs:
           body: |
             **DPD-FW-WRT PZ-L8** — CMCC PZ-L8 / IPQ5018 + QCA8337 + QCN6122
 
-            源码：openwrt/openwrt `${{ env.OPENWRT_REF }}`
+            源码：immortalwrt/immortalwrt `${{ env.OPENWRT_REF }}`（Linux 6.12）
             板级与 NSS 支持：`mufeng05/openwrt-cmcc-pz-l8-nss` @ `${{ env.PZ_L8_REF_COMMIT }}`
             代理：honk（上游 stock core，aarch64）+ luci-app-honk；
                   HomeProxy + sing-box（honk/HomeProxy 二选一启用）

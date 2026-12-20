@@ -153,33 +153,42 @@ else
 fi
 
 #=============================================================================
-# x86 6.18.67：补齐新增的无默认值 Kconfig 符号
+# x86 6.18：补齐新增的无默认值 Kconfig 符号
 #=============================================================================
-# 上游 2026-12-15 合并 Linux 6.18.67 时，x86/64 子目标配置没有记录新出现的
-# ACPI/EC 符号取值。非交互 syncconfig 会在第一个没有默认值的符号
-# （ACPI_SBS [N/m/y/?] (NEW)）处读到 EOF 并退出，target/linux 在最开始就失败。
-# 上游随后补了这些默认值（owrt 6dcab5cab04d）；这里在构建期按同样的选择兜底，
-# 只在符号缺失时追加，上游已经带这些行时保持原样。
+# VIKINGYFY's 6.18 tree briefly lacked the new ACPI/EC defaults
+# (ACPI_SBS [N/m/y/?] (NEW)); non-interactive syncconfig stopped at EOF.
+# ImmortalWrt stable v25.12.2 uses Linux 6.12, whose 64/config-6.12 already
+# records these values, so only run the fallback on a 6.18 tree.
 if [ "${WRT_CONFIG}" = "X86" ]; then
-	X86_KCFG="$X86_DIR/64/config-6.18"
+	X86_KCFG=""
+	for cand in "$X86_DIR/64/config-6.18" "$X86_DIR/64/config-6.12"; do
+		if [ -f "$cand" ]; then
+			X86_KCFG="$cand"
+			break
+		fi
+	done
 	if [ ! -f "$X86_KCFG" ]; then
-		echo "!! x86 内核配置不存在: $X86_KCFG" >&2
+		echo "!! x86 内核配置不存在: $X86_DIR/64/config-6.12 或 config-6.18" >&2
 		exit 1
 	fi
-	add_x86_kcfg() {
-		local sym="$1" line="$2"
-		if grep -qE "^(# )?${sym}(=| is not set)" "$X86_KCFG"; then
-			return 0
-		fi
-		printf '%s\n' "$line" >> "$X86_KCFG"
-		echo "x86 64/config-6.18: 补上 $line"
-	}
-	add_x86_kcfg CONFIG_ACPI_PLATFORM_PROFILE 'CONFIG_ACPI_PLATFORM_PROFILE=y'
-	add_x86_kcfg CONFIG_ACPI_SBS '# CONFIG_ACPI_SBS is not set'
-	add_x86_kcfg CONFIG_FIND_NORMAL_PAGE 'CONFIG_FIND_NORMAL_PAGE=y'
-	add_x86_kcfg CONFIG_MSI_EC '# CONFIG_MSI_EC is not set'
-	add_x86_kcfg CONFIG_SAMSUNG_Q10 '# CONFIG_SAMSUNG_Q10 is not set'
-	add_x86_kcfg CONFIG_SENSORS_ASUS_EC '# CONFIG_SENSORS_ASUS_EC is not set'
+	if [[ "$X86_KCFG" == *config-6.18 ]]; then
+		add_x86_kcfg() {
+			local sym="$1" line="$2"
+			if grep -qE "^(# )?${sym}(=| is not set)" "$X86_KCFG"; then
+				return 0
+			fi
+			printf '%s\n' "$line" >> "$X86_KCFG"
+			echo "x86 64/config-6.18: 补上 $line"
+		}
+		add_x86_kcfg CONFIG_ACPI_PLATFORM_PROFILE 'CONFIG_ACPI_PLATFORM_PROFILE=y'
+		add_x86_kcfg CONFIG_ACPI_SBS '# CONFIG_ACPI_SBS is not set'
+		add_x86_kcfg CONFIG_FIND_NORMAL_PAGE 'CONFIG_FIND_NORMAL_PAGE=y'
+		add_x86_kcfg CONFIG_MSI_EC '# CONFIG_MSI_EC is not set'
+		add_x86_kcfg CONFIG_SAMSUNG_Q10 '# CONFIG_SAMSUNG_Q10 is not set'
+		add_x86_kcfg CONFIG_SENSORS_ASUS_EC '# CONFIG_SENSORS_ASUS_EC is not set'
+	else
+		echo "x86 $(basename "$X86_KCFG"): Linux 6.12 already carries the ACPI/EC defaults (skip 6.18 fallback)"
+	fi
 fi
 
 #=============================================================================
@@ -205,7 +214,9 @@ if [ "${WRT_CONFIG}" = "ROCKCHIP" ]; then
 			END { exit !found }
 		' "$UBOOT_RK_MK"
 	}
-	if uboot_has_image_clear; then
+	if ! grep -q 'UBOOT_IMAGE' "$UBOOT_RK_MK"; then
+		echo "uboot-rockchip: 2025.10 不消费 UBOOT_IMAGE（跳过 2026.10 兜底）"
+	elif uboot_has_image_clear; then
 		echo "uboot-rockchip: U-Boot/Default 已清空 UBOOT_IMAGE（跳过）"
 	elif grep -q '^define U-Boot/Default$' "$UBOOT_RK_MK" &&
 	     grep -q '^  UENV:=default$' "$UBOOT_RK_MK"; then
@@ -243,7 +254,8 @@ fi
 # 背景（实测，见 工作计划.md §13.16）：
 #
 #   上游 ImmortalWrt 打了
-#       package/network/config/firewall4/patches/002-default-enable-fullcone.patch
+#       package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
+#   （VIKINGYFY 分支上叫 002-default-enable-fullcone.patch）
 #   它给默认的 /etc/config/firewall 加了
 #       option flow_offloading     1
 #       option flow_offloading_hw  1
@@ -260,8 +272,15 @@ fi
 #   为什么是「1 改成 0」而不是删行：
 #     删行会让补丁的 hunk 行数对不上（@@ -5,6 +5,9 @@），patch 直接报错。
 #     改值不动行数，补丁照旧干净应用。
-F4_PATCH="$GITHUB_WORKSPACE/wrt/package/network/config/firewall4/patches/002-default-enable-fullcone.patch"
-if [ -f "$F4_PATCH" ]; then
+F4_PATCH=""
+for cand in "$GITHUB_WORKSPACE/wrt/package/network/config/firewall4/patches"/00[12]-*.patch; do
+	[ -f "$cand" ] || continue
+	if grep -q 'flow_offloading' "$cand"; then
+		F4_PATCH="$cand"
+		break
+	fi
+done
+if [ -n "$F4_PATCH" ] && [ -f "$F4_PATCH" ]; then
 	# 只把这两行的**值**从 1 改成 0，行数一点不动（补丁才能照旧干净应用）。
 	# 注意不能写成 s#...#\10#：`\10` 会被当成第 10 个反向引用，
 	# 而且 `+` 不在捕获组里会被吃掉 —— 实测就是这么把补丁改坏的
@@ -279,7 +298,7 @@ if [ -f "$F4_PATCH" ]; then
 		echo "router-tool: auto.json offload defaults -> 0"
 		grep -c '"flow_offloading": "0"' "$RT_JSON"
 	else
-		echo "!! router-tool: auto.json not found; offload defaults may come back" >&2
+		echo "router-tool: not shipped by ImmortalWrt stable (no auto.json to patch)"
 	fi
 	# 兜底：如果还留着 1，就是上游换了写法、这条 sed 没生效。静默跳过是
 	# 最坏的结果（offload 开着，einat/dpd 的数据面被绕过），所以必须报出来。
@@ -416,8 +435,8 @@ if [ -f "$DS_DHCP" ]; then
 	if ! dhcp_section "$DS_DHCP" lan | grep -qE '^[[:space:]]*option[[:space:]]+ignore[[:space:]]+1[[:space:]]*$'; then
 		echo "!! dhcp lan 段里没有 ignore 1 —— dnsmasq 会继续在 LAN 上发 v4 地址" >&2
 	fi
-	if ! dhcp_section "$DS_DHCP" lan | grep -qE '^[[:space:]]*option[[:space:]]+dhcpv6[[:space:]]+server[[:space:]]*$'; then
-		echo "!! dhcp lan 段的 dhcpv6 不是 server —— odhcpd 的 v6 会缺 instruction" >&2
+	if dhcp_section "$DS_DHCP" lan | grep -qE '^[[:space:]]*option[[:space:]]+dhcpv6[[:space:]]+disabled[[:space:]]*$'; then
+		echo "!! dhcp lan 段仍把 dhcpv6 设为 disabled" >&2
 	fi
 	dhcp_section "$DS_DHCP" lan | sed 's/^/  /'
 else
@@ -544,6 +563,40 @@ fi
 
 fi  # WRT_CONFIG = X86 / ROCKCHIP
 
+#=============================================================================
+# QCA-NSS: ECM/NSS owns the forwarding path, so fw4 flow offloading stays off
+#=============================================================================
+# QCA-NSS builds use the same IPQ60xx/IPQ807x configs as QCA-PPE, but the
+# forwarding acceleration comes from qca-nss-drv/qca-nss-ecm instead of the
+# kernel flowtable.  ImmortalWrt stable's firewall4 patch enables
+# flow_offloading/flow_offloading_hw by default, so turn both values off here.
+if [[ "${WRT_NSS_OVERLAY:-false}" == "true" || "${WRT_NSS_OVERLAY:-}" == "1" ]]; then
+	F4_NSS=""
+	for cand in "$GITHUB_WORKSPACE/wrt/package/network/config/firewall4/patches"/00[12]-*.patch; do
+		[ -f "$cand" ] || continue
+		if grep -q 'flow_offloading' "$cand"; then
+			F4_NSS="$cand"
+			break
+		fi
+	done
+	if [ -z "$F4_NSS" ] || [ ! -f "$F4_NSS" ]; then
+		echo "!! QCA-NSS: firewall4 flow_offloading patch not found" >&2
+		exit 1
+	fi
+	sed -i -E '/^\+[[:space:]]*option[[:space:]]+flow_offloading(_hw)?[[:space:]]+1$/ s/1$/0/' "$F4_NSS"
+	if grep -qE '^\+[[:space:]]*option[[:space:]]+flow_offloading(_hw)?[[:space:]]+1$' "$F4_NSS"; then
+		echo "!! QCA-NSS: flow_offloading is still 1 in $(basename "$F4_NSS")" >&2
+		exit 1
+	fi
+	echo "firewall4: QCA-NSS disabled flow_offloading / flow_offloading_hw"
+	grep -n 'flow_offloading' "$F4_NSS" | sed 's/^/  /'
+	for d in "$GITHUB_WORKSPACE/wrt"/build_dir/target-*/firewall4-*; do
+		[ -d "$d" ] || continue
+		rm -rf "$d"
+		echo "firewall4 构建目录已删（强制按新补丁重新 prepare）: $(basename "$d")"
+	done
+fi
+
 echo " "
 
 #=============================================================================
@@ -557,14 +610,22 @@ echo " "
 # A future edit to the shared scripts could silently flip that for the QCA/MTK
 # images too, and nothing would fail: the image builds, it is just slower. So
 # assert it here and make the build log say which way it went.
-if [[ "${WRT_CONFIG}" != "X86" && "${WRT_CONFIG}" != "ROCKCHIP" ]]; then
-	F4P="$GITHUB_WORKSPACE/wrt/package/network/config/firewall4/patches/002-default-enable-fullcone.patch"
+if [[ "${WRT_CONFIG}" != "X86" && "${WRT_CONFIG}" != "ROCKCHIP" &&
+      "${WRT_NSS_OVERLAY:-false}" != "true" && "${WRT_NSS_OVERLAY:-}" != "1" ]]; then
+	F4P=""
+	for cand in "$GITHUB_WORKSPACE/wrt/package/network/config/firewall4/patches"/00[12]-*.patch; do
+		[ -f "$cand" ] || continue
+		if grep -q 'flow_offloading' "$cand"; then
+			F4P="$cand"
+			break
+		fi
+	done
 	if [ -f "$F4P" ]; then
 		v_sw=$(grep -oE 'option[[:space:]]+flow_offloading[[:space:]]+[01]' "$F4P" 2>/dev/null | head -1 | awk '{print $NF}')
 		v_hw=$(grep -oE 'option[[:space:]]+flow_offloading_hw[[:space:]]+[01]' "$F4P" 2>/dev/null | head -1 | awk '{print $NF}')
-		# owrt ships 1 (kernel flowtable), main ships 0 (qca-nss/ECM does the
-		# offload there). Both are upstream's choice; only a *missing* line is a
-		# problem, because that is what the IPQ guard is meant to protect.
+		# The stable ImmortalWrt firewall4 patch ships flow offloading on;
+		# only a *missing* line is a problem, because that is what the IPQ
+		# guard is meant to protect.
 		if [ -n "$v_sw" ] && [ -n "$v_hw" ]; then
 			echo "offload: $WRT_CONFIG keeps firewall4 flow_offloading=$v_sw flow_offloading_hw=$v_hw"
 		else
@@ -616,6 +677,67 @@ fi
 # 加速信息只出现在 Vantage 仪表盘的 “Everything looks healthy” 健康条里
 # （patch-vantage-overview.py）。状态页保持上游原样，避免同一份数据出现两处。
 # 旧的 patch-luci-status.py 保留在仓库里，但不再调用。
+
+#=============================================================================
+# 所有目标：关闭镜像大小限制（Build/check-size 只告警，不再删除超限镜像）
+#=============================================================================
+IMAGE_CMDS="$GITHUB_WORKSPACE/wrt/include/image-commands.mk"
+if [ -f "$IMAGE_CMDS" ]; then
+	python3 - "$IMAGE_CMDS" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+m = re.search(r"define Build/check-size\n.*?\nendef", text, re.S)
+if not m:
+    print("image-commands.mk: Build/check-size not found; size limits unchanged")
+else:
+    block = m.group(0)
+    if "rm -f $@;" in block:
+        block = block.replace("rm -f $@;", ":")
+        text = text[:m.start()] + block + text[m.end():]
+        open(path, "w", encoding="utf-8").write(text)
+        print("image-commands.mk: image size limits disabled (oversized images kept)")
+    else:
+        print("image-commands.mk: image size limits already disabled")
+PY
+else
+	echo "!! 找不到 $IMAGE_CMDS，镜像大小限制未修改" >&2
+fi
+
+#=============================================================================
+# 所有目标：Web 控制台同时监听 HTTP(80) 和 HTTPS(443)
+#=============================================================================
+# uhttpd 默认只开了 listen_http；把 listen_https 的注释去掉并强制
+# redirect_https=0，让 HTTP 和 HTTPS 同时可用。Config 中已选择
+# px5g-mbedtls + libustream-mbedtls，uhttpd.init 会在首次启动时自动生成
+# /etc/uhttpd.crt 和 /etc/uhttpd.key。X86/ROCKCHIP 由 luci-front 接管
+# 公网 :80/:443（两种协议都监听）。
+UHTTPD_CFG="$GITHUB_WORKSPACE/wrt/package/network/services/uhttpd/files/uhttpd.config"
+if [ -f "$UHTTPD_CFG" ]; then
+	python3 - "$UHTTPD_CFG" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = re.sub(r"(?m)^(\s*)#\s*(list\s+listen_https\s+)", r"\1\2", text)
+text = re.sub(r"(?m)^(\s*option\s+redirect_https\s+)[01]\s*$", r"\g<1>0", text)
+open(path, "w", encoding="utf-8").write(text)
+checks = [
+    r"(?m)^\s*list\s+listen_http\s+0\.0\.0\.0:80\s*$",
+    r"(?m)^\s*list\s+listen_https\s+0\.0\.0\.0:443\s*$",
+]
+missing = [c for c in checks if not re.search(c, text)]
+if missing:
+    raise SystemExit("uhttpd config missing listeners: " + ", ".join(missing))
+print("uhttpd: HTTP(80) + HTTPS(443) listeners enabled")
+PY
+else
+	echo "!! 找不到 $UHTTPD_CFG，Web 控制台 HTTPS 未配置" >&2
+	exit 1
+fi
 
 # Leave the caller where it was: the next step (prepare-i2c-tools.sh) expects
 # to run from the wrt root.

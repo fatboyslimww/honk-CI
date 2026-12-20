@@ -16,41 +16,58 @@ HW-A (`rc3000-v2`), HW-C (`rc3000-v3`), HW-D (`nx30`) and the other boards in
 
 ## Why this is a separate pipeline
 
-The H3C board support is not a small patch on `VIKINGYFY/immortalwrt`. It uses
-the upstream `stmmac` Ethernet driver with the IPQ5018 NSS firmware, the H3C
+The H3C board support is not a small patch on ImmortalWrt stable v25.12.2. It
+uses the upstream `stmmac` Ethernet driver with the IPQ5018 NSS firmware, the H3C
 FIT/web-upgrade image builders, the H3C two-slot flash layout and the
 `kuncy7/nss-packages` feed. That is a different dataplane from the QSDK
 `qca-nss-dp` / `qca-ssdk` stack used by the existing QCA-NSS images.
+
+It is also the one target that intentionally keeps **Linux 6.18**: the
+`stmmac + QSDK 14.0 NSS` dataplane and H3C board support in the pinned tree are
+tied to that kernel. The config writes non-SNAPSHOT version metadata
+(`ImmortalWrt 25.12.2`, code `h3c-magic-nss-6.18`).
 
 The repository therefore follows the PZ-L8 model:
 
 ```
 FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
   + Config/H3C-MAGIC-NSS.txt
-  + luci-app-homeproxy + sing-box-tiny
+  + honk / luci-app-honk
+  + luci-app-homeproxy + sing-box
+  + v2ray-geoip / v2ray-geosite (geoip reduced to CN/private)
   + zram-swap
 ```
 
-`Scripts/apply-h3c-magic.sh` verifies the source commit, installs HomeProxy and
-writes the final `.config`. There is no long-lived copy of the H3C tree in this
-repository.
+`Scripts/apply-h3c-magic.sh` verifies the source commit, installs the packages,
+patches the geoip dataset and writes the final `.config`. There is no long-lived
+copy of the H3C tree in this repository.
 
 ## Package choices
 
+- NSS driver: QSDK 14.0 (2026-07-29, commit `705629d`), from
+  `kuncy7/nss-packages@ipq50xx-rebase`.
 - NSS LOW memory profile and firmware `12.2-156`, matching upstream's `h3c`
   group. Firmware 12.5-210 leaks host payload buffers on these boards with
   high-retry Wi-Fi clients.
 - `h3c-magic-defaults`, Chinese LuCI, Aurora, `luci-app-nss` and
   `luci-app-h3c-ports` come from the pinned H3C tree.
+- `honk` + `luci-app-honk` come from `kenzok8/openwrt-honk`.
 - `luci-app-homeproxy` comes from `immortalwrt/homeproxy`; its runtime
-  core is `sing-box-tiny` from the H3C tree's normal packages feed. The image
-  slots are only 40 MiB (HW-B) and 45.25 MiB (NX54); installing honk plus
-  HomeProxy and the full `sing-box` produced 48.9 / 50.8 MiB images and failed
-  the size check. The H3C images therefore ship only HomeProxy with
-  `sing-box-tiny`. Do not re-add honk or full `sing-box` without rechecking the
-  slot limits or moving to a larger single-system partition.
+  `sing-box` package comes from the H3C tree's normal packages feed. Both honk
+  and HomeProxy are installed, but only one transparent-proxy frontend should
+  be enabled at a time. Image size limits are intentionally ignored for these
+  builds, so the combined image may exceed the stock 40/45.25 MiB slots; only
+  flash it on a layout with enough room (see the upstream large-partition
+  instructions).
+- `v2ray-geoip` is patched to install `geoip-only-cn-private.dat` as
+  `/usr/share/v2ray/geoip.dat`. The full global file is 23 MiB; the shipped
+  honk rules only ask for `geoip:cn`, so the smaller subset saves the image
+  slot for `honk-core`.
 - `zram-swap` (64 MiB, lzo) is kept as an OOM safety net. It is not a substitute
   for RAM on the 256 MB HW-B.
+- Web console: `uhttpd` listens on both HTTP(80) and HTTPS(443), with
+  `redirect_https=0`. `px5g-mbedtls` + `libustream-mbedtls` generate the
+  self-signed `/etc/uhttpd.crt` / `/etc/uhttpd.key` on first boot.
 
 ## Flashing
 

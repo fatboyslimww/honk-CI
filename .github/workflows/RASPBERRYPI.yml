@@ -65,8 +65,8 @@ jobs:
       matrix:
         # Scheduled runs carry no inputs, so ALL is the fallback.
         CONFIG: ${{ fromJSON((inputs.MODEL || 'ALL') == 'ALL' && '["RASPBERRYPI-3","RASPBERRYPI-4","RASPBERRYPI-5"]' || format('["{0}"]', inputs.MODEL)) }}
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [owrt]
+        SOURCE: [immortalwrt/immortalwrt]
+        BRANCH: [v25.12.2]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:

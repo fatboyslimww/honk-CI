@@ -3,9 +3,15 @@
 Status: **analysis only** (2026-10-28). No IPQ/MTK hardware in the lab, so
 nothing below is applied blindly. Each item lists how to prove it on a device.
 
-Scope: upstream `VIKINGYFY/immortalwrt` — `owrt` for MTK-ALL / QCA-PPE, `main` for
-QCA-NSS. The X86/ROCKCHIP eBPF work in `ebpf/` is never
-installed on these targets.
+> Update 2026-12-20: the tree is now ImmortalWrt stable `v25.12.2` (Linux 6.12).
+> `QCA-PPE` and `MTK-ALL` still use the kernel flowtable path described below;
+> `QCA-NSS` now layers on `device/qca-nss/` + `qosmio/nss-packages` (QSDK 12.5)
+> so the full NSS driver/ECM stack is active there. The "no NSS driver" evidence
+> below refers to the QCA-PPE/MTK branch, not to the QCA-NSS workflow.
+
+Scope: `immortalwrt/immortalwrt@v25.12.2` for MTK-ALL / QCA-PPE, and the same
+stable tree plus the NSS overlay for QCA-NSS. The X86/ROCKCHIP eBPF work in
+`ebpf/` is never installed on these targets.
 
 ## 1. The acceleration path is the kernel flowtable, not a QCA driver
 

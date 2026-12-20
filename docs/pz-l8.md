@@ -5,24 +5,32 @@ Target: `cmcc_pz-l8` (`qualcommax/ipq50xx`, IPQ5018 + QCA8337 + QCN6122,
 
 ## Why this is a separate workflow
 
-The regular `QCA-NSS` workflow builds `VIKINGYFY/immortalwrt@main`. The PZ-L8
-does have an upstream `cmcc_pz-l8` device profile, but the tree shipped by
-`VIKINGYFY` still describes the external QCA8337 as a mainline DSA switch and
-does not carry this board's required QSDK/NSS wiring. On this board the DSA
-CPU tag is not understood by the NSS firmware, so packets are exceptioned to
-the host CPU instead of being accelerated.
+The regular `QCA-NSS` workflow builds ImmortalWrt stable `v25.12.2` plus the
+`device/qca-nss/` + `qosmio/nss-packages` overlay. The PZ-L8 does have an
+upstream `cmcc_pz-l8` device profile in that tree, but it describes the
+external QCA8337 as a mainline DSA switch and does not carry this board's
+required QSDK/NSS wiring. On this board the DSA CPU tag is not understood by
+the NSS firmware, so packets are exceptioned to the host CPU instead of being
+accelerated.
 
 The working board integration is maintained by
-`mufeng05/openwrt-cmcc-pz-l8-nss`, against **OpenWrt v25.12.5**:
+`mufeng05/openwrt-cmcc-pz-l8-nss`, originally against OpenWrt v25.12.5. This
+repository applies it to **ImmortalWrt stable v25.12.2 (Linux 6.12)**:
 
 - QCA8337 driven by `qca-ssdk`/swconfig instead of DSA;
-- QSDK 14.0 NSS drivers, ECM and NSS firmware 12.5;
+- QSDK 14.0 NSS drivers (2026-04-10, commit `d7ef98b1`), ECM and NSS firmware
+  12.5;
 - ath11k NSS wifili offload for the IPQ5018 + QCN6122 radios;
 - the 256 MB pbuf and reserved-memory tuning measured on this board.
 
 `Scripts/apply-pz-l8.sh` pins that project at
-`788ef90a59c9e1009507ba2d577738b71f9a1951` and runs its own `setup.sh`
-against the exact OpenWrt v25.12.5 tag. We do not carry a fork of either tree.
+`788ef90a59c9e1009507ba2d577738b71f9a1951`. The script applies its board
+patch to the `v25.12.2` tree, updates the two board-file anchors that differ
+between OpenWrt v25.12.5 and ImmortalWrt v25.12.2 (`02_network` and
+`11-ath11k-caldata`), rebases the `0960` NSS kernel patch to Linux 6.12.103,
+copies the reference `openwrt/tree` + QSDK feed + rootfs overlay, and then
+installs this repository's minimal honk/HomeProxy/zram config. We do not carry
+a fork of either tree.
 
 ## Package set
 
@@ -65,8 +73,13 @@ project:
   only for converting a genuine A/B factory board, and riskier on power loss.
 
 After HomeProxy/`sing-box` was added, the recovery FIT exceeds the historical
-32 MiB U-Boot budget. The workflow emits a warning and still publishes it;
-only use that artifact if the installed U-Boot can load the larger image.
+32 MiB U-Boot budget. All image size limits are intentionally ignored: the
+workflow does not gate on the 32 MiB check and still publishes the larger
+artifact; only use it if the installed U-Boot can load the image.
+
+The uhttpd Web console listens on both HTTP(80) and HTTPS(443), with
+`redirect_https=0`; `px5g-mbedtls` + `libustream-mbedtls` generate the
+self-signed certificate on first boot.
 
 Default LAN address: `192.168.10.1`.
 

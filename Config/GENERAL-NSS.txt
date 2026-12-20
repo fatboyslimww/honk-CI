@@ -1,0 +1,25 @@
+# Qualcomm NSS offload stack for the QCA-NSS images.
+#
+# Firmware source: immortalwrt/immortalwrt v25.12.2 (Linux 6.12).
+# NSS packages:    qosmio/nss-packages@NSS-12.5-K6.x (QSDK 12.5, kernel 6.12).
+# Kernel patches:  device/qca-nss/patches-6.12 (adapted to Linux 6.12.103).
+#
+# Only WRT_NSS_OVERLAY builds append this fragment, so QCA-PPE keeps the
+# mainline flowtable path without the NSS driver stack.
+CONFIG_PACKAGE_kmod-qca-nss-drv=y
+CONFIG_PACKAGE_kmod-qca-nss-ecm=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-bridge-mgr=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-vlan-mgr=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y
+CONFIG_PACKAGE_kmod-qca-nss-drv-netlink=y
+CONFIG_PACKAGE_nss-firmware=y
+CONFIG_NSS_FIRMWARE_VERSION_12_5=y
+CONFIG_NSS_DRV_IPV6_ENABLE=y
+CONFIG_NSS_DRV_VIRT_IF_ENABLE=y
+CONFIG_NSS_DRV_BRIDGE_ENABLE=y
+CONFIG_NSS_DRV_VLAN_ENABLE=y
+CONFIG_NSS_DRV_PPPOE_ENABLE=y
+CONFIG_NSS_DRV_LSO_RX_ENABLE=y
+# The NSS package feed is a build-only source; do not advertise it as an
+# in-image opkg/apk repository.
+CONFIG_FEED_nss_packages=n

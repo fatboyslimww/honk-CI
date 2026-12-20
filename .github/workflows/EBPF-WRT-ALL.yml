@@ -3,7 +3,8 @@
 #
 # EBPF-WRT-ALL: the X86 eBPF image. ROCKCHIP has its own pipeline (ROCKCHIP.yml).
 #
-# Firmware source: VIKINGYFY/immortalwrt@owrt (the upstream tree, unchanged).
+# Firmware source: immortalwrt/immortalwrt@v25.12.2 (the upstream stable
+# tree, unchanged).
 # Datapath:        this repository's ebpf/ directory, copied into package/ by
 #                  Scripts/Packages.sh. Only X86 and ROCKCHIP get it; every
 #                  other target builds the stock package set.
@@ -48,8 +49,8 @@ jobs:
       fail-fast: false
       matrix:
         CONFIG: [X86]
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [owrt]
+        SOURCE: [immortalwrt/immortalwrt]
+        BRANCH: [v25.12.2]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:

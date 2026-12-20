@@ -32,14 +32,13 @@ on:
           - X86
           - TEST
       SOURCE:
-        default: 'VIKINGYFY/immortalwrt'
+        default: 'immortalwrt/immortalwrt'
         required: true
         type: choice
         options:
-          - VIKINGYFY/immortalwrt
           - immortalwrt/immortalwrt
       BRANCH:
-        default: 'owrt'
+        default: 'v25.12.2'
         required: true
         type: string
       PACKAGE:

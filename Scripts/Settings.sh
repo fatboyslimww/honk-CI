@@ -17,6 +17,13 @@ EOF
 ########################################
 
 function pin_arm_perf_kernel_config() {
+  local kver
+  kver=$(sed -n 's/^KERNEL_PATCHVER:=//p' target/linux/qualcommax/Makefile 2>/dev/null | head -1)
+  if [ "$kver" != "6.18" ]; then
+    echo "skip kernel 6.18 perf config: qualcommax is Linux ${kver:-unknown}"
+    return 0
+  fi
+
   local target
   target=$(grep -m 1 -oP '^CONFIG_TARGET_qualcommax_\K[[:alnum:]_]+(?=\=y)' "$GITHUB_WORKSPACE/Config/${WRT_CONFIG}.txt")
 
@@ -76,6 +83,17 @@ function generate_config() {
   else
     cat "$GITHUB_WORKSPACE/Config/${WRT_CONFIG}.txt" \
         "$GITHUB_WORKSPACE/Config/GENERAL-STOCK.txt" > "$config_file"
+  fi
+
+  # QCA-NSS builds use the same device fragment as QCA-PPE, plus the NSS
+  # driver/ECM/firmware selection.  The overlay script has already added the
+  # matching kernel patches and the nss_packages feed.
+  if [[ "${WRT_NSS_OVERLAY:-false}" == "true" || "${WRT_NSS_OVERLAY:-}" == "1" ]]; then
+    if [ ! -f "$GITHUB_WORKSPACE/Config/GENERAL-NSS.txt" ]; then
+      echo "ERROR: WRT_NSS_OVERLAY is set but Config/GENERAL-NSS.txt is missing" >&2
+      exit 1
+    fi
+    cat "$GITHUB_WORKSPACE/Config/GENERAL-NSS.txt" >> "$config_file"
   fi
 
   # skb recycler

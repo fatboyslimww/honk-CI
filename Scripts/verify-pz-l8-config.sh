@@ -26,6 +26,8 @@ for sym in \
 	CONFIG_PACKAGE_kmod-qca-ssdk \
 	CONFIG_PACKAGE_nss-firmware-ipq50xx \
 	CONFIG_NSS_FIRMWARE_VERSION_12_5 \
+	CONFIG_NSS_DRV_VIRT_IF_ENABLE \
+	CONFIG_NSS_DRV_IPV6_ENABLE \
 	CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE \
 	CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122 \
 	CONFIG_PACKAGE_ipq-wifi-cmcc_pz-l8 \
@@ -39,7 +41,11 @@ for sym in \
 	CONFIG_PACKAGE_kmod-zram \
 	CONFIG_PACKAGE_zram-swap \
 	CONFIG_PACKAGE_luci-light \
-	CONFIG_PACKAGE_kmod-nft-queue
+	CONFIG_PACKAGE_kmod-nft-queue \
+	CONFIG_PACKAGE_uhttpd \
+	CONFIG_PACKAGE_uhttpd-mod-ubus \
+	CONFIG_PACKAGE_libustream-mbedtls \
+	CONFIG_PACKAGE_px5g-mbedtls
 do
 	require "$sym"
 done

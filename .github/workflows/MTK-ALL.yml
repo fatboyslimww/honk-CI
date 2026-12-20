@@ -5,8 +5,8 @@
 #
 # Started by Auto-Clean's completion (workflow_run), like every other build
 # pipeline here, plus manual dispatch.
-# Source is upstream VIKINGYFY/immortalwrt@owrt; the release provenance file
-# records the exact commit each image was built from.
+# Source is upstream immortalwrt/immortalwrt@v25.12.2 (Linux 6.12); the
+# release provenance file records the exact commit each image was built from.
 
 name: MTK-ALL
 
@@ -43,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         CONFIG: [MEDIATEK-WIFI-YES, MEDIATEK-WIFI-NO]
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [owrt]
+        SOURCE: [immortalwrt/immortalwrt]
+        BRANCH: [v25.12.2]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:

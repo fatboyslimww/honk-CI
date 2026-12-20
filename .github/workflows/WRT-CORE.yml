@@ -40,6 +40,10 @@ on:
       WRT_PACKAGE:
         required: false
         type: string
+      WRT_NSS_OVERLAY:
+        required: false
+        default: false
+        type: boolean
       WRT_TEST:
         required: false
         default: false
@@ -58,6 +62,7 @@ env:
   WRT_BRANCH: ${{inputs.WRT_BRANCH}}
   WRT_SOURCE: ${{inputs.WRT_SOURCE}}
   WRT_PACKAGE: ${{inputs.WRT_PACKAGE}}
+  WRT_NSS_OVERLAY: ${{inputs.WRT_NSS_OVERLAY}}
   WRT_TEST: ${{inputs.WRT_TEST}}
 
 jobs:
@@ -216,6 +221,11 @@ jobs:
           echo "1" > ./wrt/tmp/.build
           echo "restored build cache: ${{steps.cache-restore.outputs.cache-matched-key}}"
 
+      - name: Prepare QCA NSS overlay
+        if: ${{ inputs.WRT_NSS_OVERLAY }}
+        run: |
+          bash Scripts/apply-qca-nss.sh "$GITHUB_WORKSPACE/wrt"
+
       - name: Update Feeds
         run: |
           cd ./wrt/
@@ -283,6 +293,10 @@ jobs:
           # tell from the log which hostapd/wpad variant a target ended up with.
           echo "== resolved config =="
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)=|^CONFIG_DRIVER_11(AX|BE)_SUPPORT|^CONFIG_PACKAGE_wpad[-a-z0-9]*=y|^CONFIG_PACKAGE_kmod-ath12k=y|^CONFIG_DEFAULT_wpad' .config || true
+          if [ "${WRT_NSS_OVERLAY:-false}" = "true" ]; then
+            echo "== QCA NSS packages =="
+            grep -E '^CONFIG_PACKAGE_(kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-drv-bridge-mgr|kmod-qca-nss-drv-vlan-mgr|nss-firmware)=' .config || true
+          fi
 
           # ViKingYFY's hostapd patch uses struct hostapd_config.he_mu_edca, a
           # member that only exists with CONFIG_IEEE80211AX. Without AX the patch
@@ -457,6 +471,8 @@ jobs:
             echo "ebpf_object   sha256=$OBJ_SHA size=$OBJ_SIZE"
             echo "ebpf_src_tree sha256=$SRC_SHA"
             echo "einat_bin     ${EINAT_BIN:-none}"
+            echo "nss_feed      ${QCA_NSS_FEED_COMMIT:-none}"
+            echo "nss_driver    ${QCA_NSS_DRIVER:-none}"
             echo "clang         $CLANG_VER"
             echo "libbpf        $LIBBPF_VER"
             echo "built_at      $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -464,15 +480,20 @@ jobs:
 
           echo "WRT_PROV=abi=$ABI object=${OBJ_SHA:0:16} src=$WRT_HASH" >> $GITHUB_ENV
           # Decide from the *target*, not from whether an object was found:
-          # X86/ROCKCHIP always ship the eBPF layer.
-          case "$WRT_CONFIG" in
-          X86 | ROCKCHIP)
-            echo "WRT_PROV_LINE=eBPF 数据面：abi=$ABI object=${OBJ_SHA:0:16} src=$WRT_HASH" >> $GITHUB_ENV
-            ;;
-          *)
-            echo "WRT_PROV_LINE=数据面：平台原厂（PPE/NSS），本镜像不含 ebpf/ 数据面" >> $GITHUB_ENV
-            ;;
-          esac
+          # X86/ROCKCHIP always ship the eBPF layer; QCA-NSS ships the NSS
+          # driver/ECM stack instead of the mainline PPE flowtable.
+          if [ "${WRT_NSS_OVERLAY:-false}" = "true" ]; then
+            echo "WRT_PROV_LINE=数据面：Qualcomm NSS (qca-nss-drv/ECM, QSDK 12.5)" >> $GITHUB_ENV
+          else
+            case "$WRT_CONFIG" in
+            X86 | ROCKCHIP)
+              echo "WRT_PROV_LINE=eBPF 数据面：abi=$ABI object=${OBJ_SHA:0:16} src=$WRT_HASH" >> $GITHUB_ENV
+              ;;
+            *)
+              echo "WRT_PROV_LINE=数据面：平台原厂（PPE/flowtable），本镜像不含 ebpf/ 数据面" >> $GITHUB_ENV
+              ;;
+            esac
+          fi
 
       - name: Upload Provenance
         if: ${{ !inputs.WRT_TEST }}
