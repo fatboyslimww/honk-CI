@@ -527,7 +527,7 @@ Signed-off-by: Manikanta Pubbisetty <mpubbise@codeaurora.org>
  		ppdu_info->reception_type = HAL_RX_RECEPTION_TYPE_SU;
  		break;
  	}
-@@ -1467,7 +1467,8 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
+@@ -1467,8 +1467,9 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
  	case HAL_RX_MPDU_START: {
  		struct hal_rx_mpdu_info *mpdu_info =
  				(struct hal_rx_mpdu_info *)tlv_data;
