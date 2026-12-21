@@ -63,8 +63,9 @@ copy of the H3C tree in this repository.
   `/usr/share/v2ray/geoip.dat`. The full global file is 23 MiB; the shipped
   honk rules only ask for `geoip:cn`, so the smaller subset saves the image
   slot for `honk-core`.
-- `zram-swap` (64 MiB, lzo) is kept as an OOM safety net. It is not a substitute
-  for RAM on the 256 MB HW-B.
+- `zram-swap` (lzo) is enabled through `device/h3c-magic/root/`: 128 MiB on the
+  256 MB HW-B and 256 MiB on the 512 MB NX54, with `vm.swappiness=100` and
+  `vm.page-cluster=0`. It is an OOM safety net, not a substitute for RAM.
 - Web console: `uhttpd` listens on both HTTP(80) and HTTPS(443), with
   `redirect_https=0`. `px5g-mbedtls` + `libustream-mbedtls` generate the
   self-signed `/etc/uhttpd.crt` / `/etc/uhttpd.key` on first boot.

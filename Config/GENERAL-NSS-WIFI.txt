@@ -1,0 +1,9 @@
+# QCA-NSS Wi-Fi NSS offload (ath11k + mac80211).
+#
+# Appended only to QCA-NSS WIFI-YES builds. The matching mac80211/ath11k
+# patch set is installed by Scripts/apply-qca-nss.sh.
+CONFIG_ATH11K_NSS_SUPPORT=y
+CONFIG_ATH11K_MEM_PROFILE_512M=y
+CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y
+CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y
+CONFIG_NSS_DRV_WIFI_EXT_VDEV_ENABLE=y

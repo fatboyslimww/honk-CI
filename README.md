@@ -5,7 +5,8 @@ ImmortalWrt 云编译：常规目标统一使用上游 ImmortalWrt 最新稳定�
 `immortalwrt/immortalwrt@v25.12.2`（Linux 6.12），本仓库只加 eBPF 数据面
 （`ebpf/`）、少量构建期改动和 X86/RK 的专属 UI/插件。
 **NSS 目标**：`QCA-NSS` 在同一稳定树上叠加 `device/qca-nss/` 与
-`qosmio/nss-packages`（QSDK 12.5）；`PZ-L8` 使用稳定树 + `mufeng05` 的
+`qosmio/nss-packages`（QSDK 12.5），并移植 `qosmio/openwrt-ipq` 的
+mac80211/ath11k Wi-Fi NSS 卸载补丁；`PZ-L8` 使用稳定树 + `mufeng05` 的
 QSDK 14.0 板级/NSS 支持；`H3C-MAGIC-NSS` 则固定使用 Linux 6.18 的
 `FlyFish-go/H3C-Magic-NSS` 树，以保证 `stmmac + NSS` 数据面生效。
 
@@ -23,9 +24,9 @@ HTTPS(443)，首次启动自动生成自签证书。
 |---|---|---|---|---|
 | `EBPF-WRT-ALL` | `X86` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 专属 UI（`luci-app-ebpf`）、ACL/QoS/多 WAN 等插件 |
 | `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 内核 flowtable / PPE | 原版包、原版 honk |
-| `QCA-NSS` | 同上四个配置 | `immortalwrt/immortalwrt@v25.12.2` + NSS overlay | `qca-nss-drv` / ECM（QSDK 12.5） | 内核 6.12 补丁 + `qosmio/nss-packages`；NSS 驱动生效 |
+| `QCA-NSS` | 同上四个配置 | `immortalwrt/immortalwrt@v25.12.2` + NSS overlay | `qca-nss-drv` / ECM（QSDK 12.5）+ Wi-Fi NSS | 内核 6.12 补丁 + `qosmio/nss-packages` + mac80211/ath11k Wi-Fi NSS 卸载补丁；NSS 驱动与 Wi-Fi 卸载生效 |
 | `PZ-L8` | `PZ-L8` | `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` NSS | QSDK 14.0 NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；honk + HomeProxy + zram + luci-light |
-| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；honk + HomeProxy + 精简 geo + zram；**目前仅手动触发** |
+| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；honk + HomeProxy + 精简 geo + zram（HW-B 128 MiB / NX54 256 MiB）；**目前仅手动触发** |
 | `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk |
 | `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
 | `ROCKCHIP` | `ROCKCHIP` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；Linux 6.12 + U-Boot 2025.10；含 NSY G68-PLUS |

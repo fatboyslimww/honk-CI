@@ -296,6 +296,20 @@ jobs:
           if [ "${WRT_NSS_OVERLAY:-false}" = "true" ]; then
             echo "== QCA NSS packages =="
             grep -E '^CONFIG_PACKAGE_(kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-drv-bridge-mgr|kmod-qca-nss-drv-vlan-mgr|nss-firmware)=' .config || true
+            echo "== QCA NSS wifi offload =="
+            grep -E '^CONFIG_(ATH11K_NSS_SUPPORT|ATH11K_MEM_PROFILE_[A-Z0-9]+|PACKAGE_MAC80211_NSS_SUPPORT|NSS_DRV_WIFI[A-Z0-9_]*)=' .config || true
+            case "${WRT_CONFIG}" in
+              *WIFI-YES*)
+                grep -qx 'CONFIG_ATH11K_NSS_SUPPORT=y' .config || {
+                  echo "!! QCA-NSS WIFI-YES lost CONFIG_ATH11K_NSS_SUPPORT=y" >&2
+                  exit 1
+                }
+                grep -qx 'CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y' .config || {
+                  echo "!! QCA-NSS WIFI-YES lost CONFIG_PACKAGE_MAC80211_NSS_SUPPORT=y" >&2
+                  exit 1
+                }
+                ;;
+            esac
           fi
 
           # ViKingYFY's hostapd patch uses struct hostapd_config.he_mu_edca, a

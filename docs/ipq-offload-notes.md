@@ -6,8 +6,10 @@ nothing below is applied blindly. Each item lists how to prove it on a device.
 > Update 2026-12-20: the tree is now ImmortalWrt stable `v25.12.2` (Linux 6.12).
 > `QCA-PPE` and `MTK-ALL` still use the kernel flowtable path described below;
 > `QCA-NSS` now layers on `device/qca-nss/` + `qosmio/nss-packages` (QSDK 12.5)
-> so the full NSS driver/ECM stack is active there. The "no NSS driver" evidence
-> below refers to the QCA-PPE/MTK branch, not to the QCA-NSS workflow.
+> plus `qosmio/openwrt-ipq`'s mac80211/ath11k Wi-Fi NSS offload patches, so the
+> full NSS driver/ECM stack and Wi-Fi hardware offload are active there. The
+> "no NSS driver" evidence below refers to the QCA-PPE/MTK branch, not to the
+> QCA-NSS workflow.
 
 Scope: `immortalwrt/immortalwrt@v25.12.2` for MTK-ALL / QCA-PPE, and the same
 stable tree plus the NSS overlay for QCA-NSS. The X86/ROCKCHIP eBPF work in

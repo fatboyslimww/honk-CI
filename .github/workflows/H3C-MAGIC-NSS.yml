@@ -104,6 +104,10 @@ jobs:
           cd openwrt
           echo "== resolved target =="
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_TARGET_DEVICE_.*h3c_magic|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-homeproxy|sing-box|v2ray-geoip|v2ray-geosite|zram-swap|kmod-zram|uhttpd|px5g-mbedtls)=' .config
+          grep -qx 'CONFIG_PACKAGE_kmod-zram=y' .config
+          grep -qx 'CONFIG_PACKAGE_zram-swap=y' .config
+          test -x files/etc/uci-defaults/95-h3c-zram
+          test -f files/etc/sysctl.d/31-h3c-zram.conf
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -136,6 +140,9 @@ jobs:
 
           KVER=$(grep -h -oE '^kernel - [0-9][^ ]*' "$FIRMWARE"/*.manifest 2>/dev/null |
             head -1 | awk '{print $3}')
+          ls "$FIRMWARE"/*.manifest >/dev/null
+          grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
+          grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
           mkdir -p "$GITHUB_WORKSPACE/upload"
           cat > "$GITHUB_WORKSPACE/upload/provenance-H3C-MAGIC-NSS.txt" <<EOF
           config          H3C-MAGIC-NSS
@@ -152,7 +159,7 @@ jobs:
           homeproxy       immortalwrt/homeproxy
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
           geoip_dataset   geoip-only-cn-private
-          swap            zram-swap, 64 MiB, lzo
+          swap            zram-swap, 128 MiB (HW-B) / 256 MiB (NX54), lzo
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
           install -m 0644 "$GITHUB_WORKSPACE/Config/H3C-MAGIC-NSS.txt" \
@@ -225,6 +232,7 @@ jobs:
             NSS 驱动：QSDK 14.0（2026-07-29, 705629d）
             代理：honk + luci-app-honk；HomeProxy + sing-box
                   （honk / HomeProxy 二选一启用）
+            Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
             配置：H3C-MAGIC-NSS
 
             NX54 可优先使用原厂网页升级的 `factory-nx54.bin`；HW-B 和 NX54

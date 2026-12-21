@@ -12,6 +12,8 @@
 #   * the matching kernel-6.12 integration patches, adapted to the 6.12.103
 #     kernel shipped with ImmortalWrt v25.12.2
 #   * the IPQ807x / IPQ60xx NSS device-tree nodes
+#   * qosmio/openwrt-ipq's mac80211/ath11k NSS Wi-Fi offload patches, adapted
+#     to ImmortalWrt's mac80211 6.18.39 backports
 #
 # It is intentionally fail-hard: if an upstream anchor or patch context
 # changes, the build stops here instead of silently producing an image with
@@ -32,6 +34,9 @@ OVERLAY="$SRC_ROOT/device/qca-nss"
 QOSMIO_NSS_FEED_REPO=https://github.com/qosmio/nss-packages.git
 QOSMIO_NSS_FEED_BRANCH=NSS-12.5-K6.x
 QOSMIO_NSS_FEED_COMMIT=0d970dbf0185e3f53709bd803e8a466598023c57
+QOSMIO_IPQ_REPO=https://github.com/qosmio/openwrt-ipq.git
+QOSMIO_IPQ_BRANCH=main-nss
+QOSMIO_IPQ_COMMIT=92a2d104145c8d265851c4b388a41bd8e9c21cd9
 NSS_DRIVER_VERSION="QSDK 12.5 (2024-11-13, d5ee67b)"
 NSS_FIRMWARE_VERSION="12.5 Release 210"
 
@@ -47,6 +52,9 @@ say() {
 [ -f "$TREE/rules.mk" ] || die "not an OpenWrt tree: $TREE"
 [ -d "$TREE/target/linux/qualcommax" ] || die "missing target/linux/qualcommax"
 [ -d "$OVERLAY/patches-6.12" ] || die "missing overlay patches: $OVERLAY/patches-6.12"
+[ -d "$OVERLAY/mac80211/patches/nss" ] || die "missing mac80211 NSS patches: $OVERLAY/mac80211/patches/nss"
+[ -f "$OVERLAY/mac80211/mac80211-nss-integration.patch" ] ||
+	die "missing mac80211 NSS integration patch"
 
 grep -qx 'KERNEL_PATCHVER:=6.12' "$TREE/target/linux/qualcommax/Makefile" ||
 	die "ImmortalWrt qualcommax is no longer on Linux 6.12; review the NSS patches"
@@ -186,6 +194,49 @@ if changed == 0:
 print(f"   annotated {changed} board DTS files with NSS include")
 PY
 
+say "== QCA-NSS: installing mac80211/ath11k WiFi NSS offload =="
+MAC80211_DIR="$TREE/package/kernel/mac80211"
+[ -f "$MAC80211_DIR/Makefile" ] || die "missing mac80211 Makefile: $MAC80211_DIR/Makefile"
+[ -f "$MAC80211_DIR/ath.mk" ] || die "missing mac80211 ath.mk: $MAC80211_DIR/ath.mk"
+
+if grep -q '^NSS_PATCH:= subsys ath10k ath11k$' "$MAC80211_DIR/Makefile" &&
+   grep -q 'config ATH11K_NSS_SUPPORT' "$MAC80211_DIR/ath.mk"; then
+	say "mac80211 NSS Makefile integration already present"
+else
+	patch -p1 -d "$TREE" < "$OVERLAY/mac80211/mac80211-nss-integration.patch"
+	grep -q '^NSS_PATCH:= subsys ath10k ath11k$' "$MAC80211_DIR/Makefile" ||
+		die "mac80211 Makefile NSS integration did not apply"
+	grep -q 'config ATH11K_NSS_SUPPORT' "$MAC80211_DIR/ath.mk" ||
+		die "mac80211 ath.mk NSS integration did not apply"
+fi
+
+NSS_PATCH_DST="$MAC80211_DIR/patches/nss"
+if [ -d "$NSS_PATCH_DST" ] &&
+   [ ! -f "$NSS_PATCH_DST/subsys/199-001-mac80211-add-nss-support.patch" ]; then
+	die "unexpected existing mac80211 patches/nss directory"
+fi
+mkdir -p "$NSS_PATCH_DST"
+cp -a "$OVERLAY/mac80211/patches/nss/." "$NSS_PATCH_DST/"
+
+mkdir -p "$MAC80211_DIR/files"
+cp -a "$OVERLAY/mac80211/files/." "$MAC80211_DIR/files/"
+chmod 0755 "$MAC80211_DIR/files/qca-nss-pbuf.init" "$MAC80211_DIR/files/nss_diag.sh"
+chmod 0644 "$MAC80211_DIR/files/pbuf.uci" "$MAC80211_DIR/files/disable_mesh_chksum_ath11k.hotplug"
+
+wifi_nss_patches=$(find "$NSS_PATCH_DST" -type f -name '*.patch' | wc -l | tr -d ' ')
+[ "$wifi_nss_patches" -ge 98 ] ||
+	die "incomplete mac80211 NSS patch set ($wifi_nss_patches patches)"
+for required in \
+	subsys/199-001-mac80211-add-nss-support.patch \
+	ath11k/199-002-ath11k_nss-add-nss-driver-interface.patch \
+	ath11k/199-003-ath11k-add-nss-support.patch \
+	ath11k/068-ath11k-add-rx-histogram-stats.patch \
+	ath11k/999-900-bss-transition-handling.patch; do
+	[ -f "$NSS_PATCH_DST/$required" ] ||
+		die "missing mac80211 NSS patch: $required"
+done
+say "installed $wifi_nss_patches mac80211/ath11k NSS patches into package/kernel/mac80211/patches/nss"
+
 say "== QCA-NSS: registering qosmio/nss-packages feed =="
 FEEDS="$TREE/feeds.conf"
 [ -f "$FEEDS" ] || cp "$TREE/feeds.conf.default" "$FEEDS"
@@ -207,6 +258,10 @@ nss_feed_commit   $QOSMIO_NSS_FEED_COMMIT
 nss_driver        $NSS_DRIVER_VERSION
 nss_firmware      $NSS_FIRMWARE_VERSION
 kernel_patches    device/qca-nss/patches-6.12 ($patches patches)
+wifi_nss_source   $QOSMIO_IPQ_REPO
+wifi_nss_branch   $QOSMIO_IPQ_BRANCH
+wifi_nss_commit   $QOSMIO_IPQ_COMMIT
+wifi_nss_patches  device/qca-nss/mac80211/patches/nss ($wifi_nss_patches patches)
 EOF
 
 if [ -n "${GITHUB_ENV:-}" ]; then

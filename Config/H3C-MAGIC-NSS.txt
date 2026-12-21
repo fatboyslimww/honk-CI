@@ -81,7 +81,8 @@ CONFIG_KERNEL_DEBUG_INFO_BTF=y
 # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 CONFIG_KERNEL_XDP_SOCKETS=y
 
-# 256 MB safety net and TUN for Tailscale/OpenVPN-style use.
+# 256 MB safety net (zram sizes are configured by device/h3c-magic/root) and
+# TUN for Tailscale/OpenVPN-style use.
 CONFIG_PACKAGE_kmod-zram=y
 CONFIG_PACKAGE_zram-swap=y
 CONFIG_PACKAGE_kmod-tun=y

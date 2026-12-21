@@ -123,6 +123,18 @@ find "$HOMEPROXY_DIR" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 cp -a "$WALL_DIR/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
 
+say "== H3C Magic: installing rootfs overlay (zram swap) =="
+H3C_ROOTFS="$SRC_ROOT/device/h3c-magic/root"
+[ -d "$H3C_ROOTFS" ] || die "missing H3C rootfs overlay: $H3C_ROOTFS"
+mkdir -p "$TREE/files"
+cp -a "$H3C_ROOTFS/." "$TREE/files/"
+[ -f "$TREE/files/etc/uci-defaults/95-h3c-zram" ] ||
+	die "H3C zram uci-defaults script was not installed"
+[ -f "$TREE/files/etc/sysctl.d/31-h3c-zram.conf" ] ||
+	die "H3C zram sysctl file was not installed"
+chmod 0755 "$TREE/files/etc/uci-defaults/95-h3c-zram"
+say "zram: HW-B 128 MiB / NX54 256 MiB, lzo, enabled at boot"
+
 # The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
 # current v2fly release). The HW-B rootfs slot is 40 MiB and the image also
 # has to carry honk-core; keep only the CN/private subset, which is what the
@@ -287,6 +299,7 @@ homeproxy_commit $HOMEPROXY_COMMIT
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private
+zram           kernel zram + zram-swap (128 MiB HW-B / 256 MiB NX54, lzo)
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF
 

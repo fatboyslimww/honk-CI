@@ -1,0 +1,207 @@
+--- a/package/kernel/mac80211/Makefile
++++ b/package/kernel/mac80211/Makefile
+@@ -36,6 +36,8 @@
+ 	CONFIG_PACKAGE_MAC80211_DEBUGFS \
+ 	CONFIG_PACKAGE_MAC80211_MESH \
+ 	CONFIG_PACKAGE_MAC80211_TRACING \
++	CONFIG_PACKAGE_MAC80211_NSS_SUPPORT \
++	CONFIG_PACKAGE_MAC80211_NSS_REDIRECT \
+ 	CONFIG_PACKAGE_IWLWIFI_DEBUG \
+ 	CONFIG_PACKAGE_IWLWIFI_DEBUGFS \
+ 	CONFIG_PACKAGE_RTLWIFI_DEBUG \
+@@ -44,6 +46,8 @@
+ 
+ WMENU:=Wireless Drivers
+ 
++NSS_PATCH:= subsys ath10k ath11k
++
+ define KernelPackage/mac80211/Default
+   SUBMENU:=$(WMENU)
+   URL:=https://wireless.wiki.kernel.org/
+@@ -130,10 +134,15 @@
+   $(call KernelPackage/mac80211/Default)
+   TITLE:=Linux 802.11 Wireless Networking Stack
+   # +kmod-crypto-cmac is a runtime only dependency of net/mac80211/aes_cmac.c
+-  DEPENDS+= +kmod-cfg80211 +kmod-crypto-cmac +kmod-crypto-ccm +kmod-crypto-gcm +hostapd-common
++  DEPENDS+= +kmod-cfg80211 +kmod-crypto-cmac +kmod-crypto-ccm +kmod-crypto-gcm +hostapd-common \
++  +ATH11K_NSS_SUPPORT:kmod-qca-nss-drv
+   KCONFIG:=\
+ 	CONFIG_AVERAGE=y
+   FILES:= $(PKG_BUILD_DIR)/net/mac80211/mac80211.ko
++ifdef CONFIG_PACKAGE_MAC80211_NSS_REDIRECT
++  AUTOLOAD:=$(call AutoProbe, mac80211)
++  MODPARAMS.mac80211:=nss_redirect=1
++endif
+   ABI_VERSION:=$(PKG_VERSION)-$(PKG_RELEASE)
+   MENU:=1
+ endef
+@@ -141,6 +150,23 @@
+ define KernelPackage/mac80211/config
+   if PACKAGE_kmod-mac80211
+ 
++  if PACKAGE_kmod-qca-nss-drv
++	config PACKAGE_MAC80211_NSS_SUPPORT
++		bool "Enable NSS support"
++		depends on ATH11K_NSS_SUPPORT
++		default n
++		help
++			This option enables support for NSS in QCA boards.
++
++	config PACKAGE_MAC80211_NSS_REDIRECT
++		bool "Enable autoloading with 'nss_redirect=1' (not needed on ath11k)"
++		depends on PACKAGE_MAC80211_NSS_SUPPORT
++		default n
++		help
++			This option enables autoloading mac80211 with 'nss_redirect=1'.
++			However, it is not required for wifi offloading.
++  endif
++
+ 	config PACKAGE_MAC80211_DEBUGFS
+ 		bool "Export mac80211 internals in DebugFS"
+ 		select KERNEL_DEBUG_FS
+@@ -280,8 +306,18 @@
+ 
+ ifeq ($(BUILD_VARIANT),smallbuffers)
+ 	C_DEFINES+= -DCONFIG_ATH10K_SMALLBUFFERS
++endif
++
++ifdef CONFIG_ATH11K_NSS_SUPPORT
++	IREMAP_CFLAGS+=-I$(STAGING_DIR)/usr/include/qca-nss-drv -I$(STAGING_DIR)/usr/include/qca-nss-clients
+ endif
+ 
++ifeq ($(CONFIG_NSS_FIRMWARE_VERSION_11_4),y)
++	C_DEFINES+=-DCONFIG_NSS_FIRMWARE_VERSION_11_4
++endif
++
++config-$(CONFIG_PACKAGE_MAC80211_NSS_SUPPORT) += MAC80211_NSS_SUPPORT
++
+ MAKE_OPTS:= \
+ 	$(subst -C $(LINUX_DIR),-C "$(PKG_BUILD_DIR)",$(KERNEL_MAKEOPTS)) \
+ 	EXTRA_CFLAGS="-I$(PKG_BUILD_DIR)/include $(IREMAP_CFLAGS) $(C_DEFINES)" \
+@@ -354,6 +390,11 @@
+ 	$(call PatchDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/mwl,mwl/)
+ 	$(call PatchDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/brcm,brcm/)
+ 	$(call PatchDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/rtl,rtl/)
++ifdef CONFIG_ATH11K_NSS_SUPPORT
++	$(foreach driver,$(NSS_PATCH),
++		$(call PatchDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/nss/$(driver),nss/$(driver)/)
++	)
++endif
+ 	$(if $(QUILT),touch $(PKG_BUILD_DIR)/.quilt_used)
+ endef
+ 
+@@ -371,6 +412,11 @@
+ 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/mwl,mwl/)
+ 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/brcm,brcm/)
+ 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/rtl,rtl/)
++ifdef CONFIG_ATH11K_NSS_SUPPORT
++	$(foreach driver,$(NSS_PATCH),
++		$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(PATCH_DIR)/nss/$(driver),nss/$(driver)/)
++	)
++endif
+ endef
+ 
+ define Build/Compile
+@@ -393,6 +439,20 @@
+ endef
+ 
+ 
++ifdef CONFIG_ATH11K_NSS_SUPPORT
++define KernelPackage/ath11k/install
++	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/config $(1)/usr/bin $(1)/etc/hotplug.d/net
++	$(INSTALL_BIN) ./files/qca-nss-pbuf.init $(1)/etc/init.d/qca-nss-pbuf
++	$(INSTALL_DATA) ./files/pbuf.uci $(1)/etc/config/pbuf
++	$(INSTALL_BIN) ./files/nss_diag.sh $(1)/usr/bin/nss_diag
++	$(INSTALL_DATA) ./files/disable_mesh_chksum_ath11k.hotplug $(1)/etc/hotplug.d/net/99-disable_mesh_chksum_ath11k
++endef
++
++define KernelPackage/ath11k/conffiles
++/etc/config/pbuf
++endef
++endif
++
+ $(eval $(foreach drv,$(PKG_DRIVERS),$(call KernelPackage,$(drv))))
+ $(eval $(call KernelPackage,cfg80211))
+ $(eval $(call KernelPackage,mac80211))
+--- a/package/kernel/mac80211/ath.mk
++++ b/package/kernel/mac80211/ath.mk
+@@ -14,6 +14,11 @@
+ 	CONFIG_ATH10K_THERMAL \
+ 	CONFIG_ATH11K_THERMAL \
+ 	CONFIG_ATH12K_THERMAL \
++	CONFIG_ATH11K_MEM_PROFILE_1G \
++	CONFIG_ATH11K_MEM_PROFILE_512M \
++	CONFIG_ATH11K_MEM_PROFILE_256M \
++	CONFIG_ATH11K_NSS_SUPPORT \
++	CONFIG_ATH11K_NSS_MESH_SUPPORT \
+ 	CONFIG_ATH_USER_REGD
+ 
+ ifdef CONFIG_PACKAGE_MAC80211_DEBUGFS
+@@ -61,6 +66,11 @@
+ config-$(CONFIG_ATH10K_THERMAL) += ATH10K_THERMAL
+ config-$(CONFIG_ATH11K_THERMAL) += ATH11K_THERMAL
+ config-$(CONFIG_ATH12K_THERMAL) += ATH12K_THERMAL
++config-$(CONFIG_ATH11K_MEM_PROFILE_1G) += ATH11K_MEM_PROFILE_1G
++config-$(CONFIG_ATH11K_MEM_PROFILE_512M) += ATH11K_MEM_PROFILE_512M
++config-$(CONFIG_ATH11K_MEM_PROFILE_256M) += ATH11K_MEM_PROFILE_256M
++config-$(CONFIG_ATH11K_NSS_SUPPORT) += ATH11K_NSS_SUPPORT
++config-$(CONFIG_ATH11K_NSS_MESH_SUPPORT) += ATH11K_NSS_MESH_SUPPORT
+ 
+ config-$(call config_package,ath9k-htc) += ATH9K_HTC
+ config-$(call config_package,ath10k,regular) += ATH10K ATH10K_PCI
+@@ -339,8 +349,14 @@
+   URL:=https://wireless.wiki.kernel.org/en/users/drivers/ath11k
+   DEPENDS+= +kmod-ath +@DRIVER_11AC_SUPPORT +@DRIVER_11AX_SUPPORT \
+   +kmod-crypto-michael-mic +ATH11K_THERMAL:kmod-hwmon-core \
+-  +ATH11K_THERMAL:kmod-thermal +kmod-qcom-qmi-helpers
++  +ATH11K_THERMAL:kmod-thermal +kmod-qcom-qmi-helpers \
++  +ATH11K_NSS_SUPPORT:kmod-qca-nss-drv \
++  +ATH11K_NSS_MESH_SUPPORT:kmod-qca-nss-drv-wifi-meshmgr
+   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath11k/ath11k.ko
++ifdef CONFIG_ATH11K_NSS_SUPPORT
++  AUTOLOAD:=$(call AutoProbe,ath11k)
++  MODPARAMS.ath11k:=nss_offload=1 frame_mode=2
++endif
+ endef
+ 
+ define KernelPackage/ath11k/description
+@@ -354,7 +370,39 @@
+                bool "Enable thermal sensors and throttling support"
+                depends on PACKAGE_kmod-ath11k
+                default y if TARGET_qualcommax
++
++       config ATH11K_NSS_SUPPORT
++               bool "Enable NSS WiFi offload"
++               depends on PACKAGE_kmod-ath11k
++               default n
++               help
++                  Say Y to enable NSS WiFi offload support. This requires the
++                  QCA-NSS overlay and qca-nss-drv firmware.
+ 
++       config ATH11K_NSS_MESH_SUPPORT
++               bool "Enable NSS WiFi Mesh offload"
++               depends on ATH11K_NSS_SUPPORT
++               select PACKAGE_MAC80211_MESH
++               select NSS_FIRMWARE_VERSION_11_4
++               default n
++
++       choice
++            prompt "Memory Profile"
++            depends on PACKAGE_kmod-ath11k
++            default ATH11K_MEM_PROFILE_1G
++            help
++            	This option allows you to select the memory profile.
++            	It should correspond to the total RAM of your board.
++
++          config ATH11K_MEM_PROFILE_1G
++               bool "Use 1G memory profile"
++
++          config ATH11K_MEM_PROFILE_512M
++               bool "Use 512MB memory profile"
++
++          config ATH11K_MEM_PROFILE_256M
++               bool "Use 256MB memory profile"
++       endchoice
+ endef
+ 
+ define KernelPackage/ath11k-ahb

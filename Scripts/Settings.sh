@@ -94,6 +94,16 @@ function generate_config() {
       exit 1
     fi
     cat "$GITHUB_WORKSPACE/Config/GENERAL-NSS.txt" >> "$config_file"
+
+    # WIFI-NO builds have no ath11k; only enable the mac80211/ath11k NSS
+    # offload stack on WIFI-YES targets.
+    if [[ "${WRT_CONFIG}" == *WIFI-YES* ]]; then
+      if [ ! -f "$GITHUB_WORKSPACE/Config/GENERAL-NSS-WIFI.txt" ]; then
+        echo "ERROR: WRT_NSS_OVERLAY WIFI-YES needs Config/GENERAL-NSS-WIFI.txt" >&2
+        exit 1
+      fi
+      cat "$GITHUB_WORKSPACE/Config/GENERAL-NSS-WIFI.txt" >> "$config_file"
+    fi
   fi
 
   # skb recycler
