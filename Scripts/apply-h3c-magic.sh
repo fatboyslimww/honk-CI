@@ -242,6 +242,95 @@ else
 	die "missing $UHTTPD_CFG; cannot enable uhttpd HTTPS"
 fi
 
+#=============================================================================
+# LuCI status overview: keep working with Aurora's SPA router
+#=============================================================================
+# OpenWrt LuCI commit a59ba55425 moved the template helper's itemlist lookup to
+# a `statusUI` global initialized in the same inline script that calls
+# `ui.instantiateView('status/index')`. Aurora's router extracts the view class
+# from that script and does not replay it during same-document navigation, so
+# `statusUI` stays null and 30_network.js / 60_wifi.js fail while rendering with
+# "Cannot read properties of null (reading 'itemlist')".
+#
+# Implement the small itemlist helper locally in the template and drop the
+# `statusUI` dependency; the helper script is replayed by the router and uses
+# only the global `E` factory.
+STATUS_UT="$TREE/feeds/luci/modules/luci-mod-status/ucode/template/admin_status/index.ut"
+if [ ! -f "$STATUS_UT" ]; then
+	STATUS_UT=$(find "$TREE/feeds" -type f \
+		-path '*/luci-mod-status/ucode/template/admin_status/index.ut' \
+		-print -quit 2>/dev/null || true)
+fi
+[ -n "$STATUS_UT" ] && [ -f "$STATUS_UT" ] ||
+	die "missing LuCI status template (luci-mod-status/admin_status/index.ut)"
+
+python3 - "$STATUS_UT" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+if "statusUI" not in text:
+    print("luci status overview: no statusUI dependency, already compatible")
+    raise SystemExit(0)
+
+helper = """function statusItemlist(node, items, separators)
+{
+\tvar children = [];
+
+\tif (!Array.isArray(separators))
+\t\tseparators = [separators ?? E('br')];
+
+\tfor (var i = 0; i < items.length; i += 2) {
+\t\tif (items[i + 1] !== null && items[i + 1] !== undefined) {
+\t\t\tvar sep = separators[(i / 2) % separators.length];
+
+\t\t\tchildren.push(E('span', { class: 'nowrap' }, [
+\t\t\t\titems[i] ? E('strong', items[i] + ': ') : '',
+\t\t\t\titems[i + 1]
+\t\t\t]));
+
+\t\t\tif ((i + 2) < items.length)
+\t\t\t\tchildren.push(sep && typeof sep.cloneNode === 'function' ? sep.cloneNode(true) : sep);
+\t\t}
+\t}
+
+\twhile (node.firstChild)
+\t\tnode.removeChild(node.firstChild);
+
+\tfor (var j = 0; j < children.length; j++) {
+\t\tvar child = children[j];
+
+\t\tif (child && typeof child === 'object' && 'nodeType' in child)
+\t\t\tnode.appendChild(child);
+\t\telse if (child !== null && child !== undefined)
+\t\t\tnode.appendChild(document.createTextNode(String(child)));
+\t}
+
+\treturn node;
+}
+"""
+
+if "let statusUI = null;" not in text:
+    raise SystemExit("luci status overview: expected 'let statusUI = null;' anchor not found")
+if "statusUI = ui;" not in text:
+    raise SystemExit("luci status overview: expected 'statusUI = ui;' anchor not found")
+if text.count("statusUI.itemlist") != 2:
+    raise SystemExit("luci status overview: expected two statusUI.itemlist calls")
+
+text = text.replace("let statusUI = null;\n\n", helper + "\n", 1)
+text = text.replace("statusUI.itemlist", "statusItemlist")
+text = text.replace("\t\tstatusUI = ui;\n", "", 1)
+if "statusUI" in text:
+    raise SystemExit("luci status overview: unpatched statusUI reference remains")
+
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+print("luci status overview: removed statusUI dependency for Aurora SPA navigation")
+PY
+say "luci: status overview template is Aurora SPA-router safe"
+
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
 # a fresh configuration, and U-Boot environment overrides still win.

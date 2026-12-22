@@ -1,6 +1,6 @@
 # H3C Magic NSS: HW-B and NX54
 
-Last updated: 2026-12-20
+Last updated: 2026-12-22
 
 ## Scope
 
@@ -69,6 +69,13 @@ copy of the H3C tree in this repository.
 - Web console: `uhttpd` listens on both HTTP(80) and HTTPS(443), with
   `redirect_https=0`. `px5g-mbedtls` + `libustream-mbedtls` generate the
   self-signed `/etc/uhttpd.crt` / `/etc/uhttpd.key` on first boot.
+- LuCI status overview: `Scripts/apply-h3c-magic.sh` patches
+  `luci-mod-status`'s `admin_status/index.ut` to drop the `statusUI` global
+  introduced by OpenWrt LuCI `a59ba55425`. Aurora's SPA router extracts the
+  `ui.instantiateView('status/index')` script as a view class without running
+  it, so `statusUI` stayed null after client-side navigation and the Network /
+  Wireless status includes failed with
+  `Cannot read properties of null (reading 'itemlist')`.
 
 ## Flashing
 
