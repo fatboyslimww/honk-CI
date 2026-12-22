@@ -55,10 +55,14 @@ copy of the H3C tree in this repository.
 - `luci-app-homeproxy` comes from `immortalwrt/homeproxy`; its runtime
   `sing-box` package comes from the H3C tree's normal packages feed. Both honk
   and HomeProxy are installed, but only one transparent-proxy frontend should
-  be enabled at a time. Image size limits are intentionally ignored for these
-  builds, so the combined image may exceed the stock 40/45.25 MiB slots; only
-  flash it on a layout with enough room (see the upstream large-partition
-  instructions).
+  be enabled at a time. HomeProxy's `singbox_get_features` RPC is patched to
+  cache only the sing-box version/build tags (keyed by the executable
+  identity), while keeping the kernel-module checks live. A first-boot
+  uci-defaults script primes the cache, so opening the HomeProxy page does not
+  execute the ~54 MiB `sing-box` binary inside a 20 s LuCI RPC batch. Image size
+  limits are intentionally ignored for these builds, so the combined image may
+  exceed the stock 40/45.25 MiB slots; only flash it on a layout with enough
+  room (see the upstream large-partition instructions).
 - `v2ray-geoip` is patched to install `geoip-only-cn-private.dat` as
   `/usr/share/v2ray/geoip.dat`. The full global file is 23 MiB; the shipped
   honk rules only ask for `geoip:cn`, so the smaller subset saves the image

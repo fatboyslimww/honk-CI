@@ -108,6 +108,9 @@ jobs:
           grep -qx 'CONFIG_PACKAGE_zram-swap=y' .config
           test -x files/etc/uci-defaults/95-h3c-zram
           test -f files/etc/sysctl.d/31-h3c-zram.conf
+          test -x files/etc/uci-defaults/luci-homeproxy-features
+          test -f files/etc/homeproxy/scripts/singbox_features.uc
+          grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -232,6 +235,7 @@ jobs:
             NSS 驱动：QSDK 14.0（2026-07-29, 705629d）
             代理：honk + luci-app-honk；HomeProxy + sing-box
                   （honk / HomeProxy 二选一启用）
+            HomeProxy：首次启动缓存 sing-box 版本/标签，避免首页 RPC 超时
             Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
             配置：H3C-MAGIC-NSS
 

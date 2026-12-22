@@ -15,6 +15,7 @@
 #   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
 #   * v2ray-geoip/geosite, with geoip reduced to CN/private to fit the slots
 #   * zram swap and the usual 256 MB safeguards
+#   * HomeProxy sing-box feature-probe cache (avoids first-page RPC timeout)
 #
 # H3C-Magic-NSS is pinned to Linux 6.18: the stmmac + QSDK 14.0 NSS dataplane
 # and H3C FIT/web-upgrade builders in this tree are tied to that kernel.  The
@@ -123,7 +124,7 @@ find "$HOMEPROXY_DIR" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 cp -a "$WALL_DIR/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
 
-say "== H3C Magic: installing rootfs overlay (zram swap) =="
+say "== H3C Magic: installing rootfs overlay (zram + HomeProxy feature cache) =="
 H3C_ROOTFS="$SRC_ROOT/device/h3c-magic/root"
 [ -d "$H3C_ROOTFS" ] || die "missing H3C rootfs overlay: $H3C_ROOTFS"
 mkdir -p "$TREE/files"
@@ -132,8 +133,13 @@ cp -a "$H3C_ROOTFS/." "$TREE/files/"
 	die "H3C zram uci-defaults script was not installed"
 [ -f "$TREE/files/etc/sysctl.d/31-h3c-zram.conf" ] ||
 	die "H3C zram sysctl file was not installed"
+[ -f "$TREE/files/etc/homeproxy/scripts/singbox_features.uc" ] ||
+	die "HomeProxy sing-box feature cache helper was not installed"
+[ -f "$TREE/files/etc/uci-defaults/luci-homeproxy-features" ] ||
+	die "HomeProxy feature-cache uci-defaults script was not installed"
 chmod 0755 "$TREE/files/etc/uci-defaults/95-h3c-zram"
-say "zram: HW-B 128 MiB / NX54 256 MiB, lzo, enabled at boot"
+chmod 0755 "$TREE/files/etc/uci-defaults/luci-homeproxy-features"
+say "zram: HW-B 128 MiB / NX54 256 MiB, lzo; HomeProxy feature probe cached at boot"
 
 # The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
 # current v2fly release). The HW-B rootfs slot is 40 MiB and the image also
@@ -331,6 +337,90 @@ print("luci status overview: removed statusUI dependency for Aurora SPA navigati
 PY
 say "luci: status overview template is Aurora SPA-router safe"
 
+#=============================================================================
+# HomeProxy: cache sing-box feature detection
+#=============================================================================
+# HomeProxy's client/node/server views block on luci.homeproxy.singbox_get_features.
+# That handler starts `/usr/bin/sing-box version` on every call. sing-box is a
+# ~54 MiB Go executable, so a cold start on a 256 MiB router can monopolize the
+# batched LuCI RPC long enough to hit the 20 s XHR timeout. Cache only the
+# version/build tags (keyed by the executable identity), keep the live kernel
+# module checks, and prime the cache from uci-defaults on first boot.
+HOMEPROXY_RPC="$TREE/package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy"
+[ -f "$HOMEPROXY_RPC" ] ||
+	die "missing HomeProxy rpcd ucode: $HOMEPROXY_RPC"
+
+python3 - "$HOMEPROXY_RPC" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+if "getSingBoxFeatures" in text:
+    print("homeproxy: sing-box feature cache already wired")
+    raise SystemExit(0)
+
+old_import = "import { access, error, lstat, popen, readfile, writefile } from 'fs';\n"
+new_import = old_import + \
+    "import { getSingBoxFeatures } from '/etc/homeproxy/scripts/singbox_features.uc';\n"
+if old_import not in text:
+    raise SystemExit("homeproxy: expected fs import anchor not found")
+
+old_block = """\tsingbox_get_features: {
+\t\tcall: function() {
+\t\t\tlet features = {};
+
+\t\t\tconst fd = popen('/usr/bin/sing-box version');
+\t\t\tif (fd) {
+\t\t\t\tfor (let line = fd.read('line'); length(line); line = fd.read('line')) {
+\t\t\t\t\tif (match(trim(line), /^sing-box version (.*)/))
+\t\t\t\t\t\tfeatures.version = match(trim(line), /^sing-box version (.*)/)[1];
+
+\t\t\t\t\tlet tags = match(trim(line), /^Tags: (.*)/);
+\t\t\t\t\tif (tags)
+\t\t\t\t\t\tfor (let i in split(tags[1], ','))
+\t\t\t\t\t\t\tfeatures[i] = true;
+\t\t\t\t}
+
+\t\t\t\tfd.close();
+\t\t\t}
+
+\t\t\tfeatures.hp_has_ip_full = access('/usr/libexec/ip-full');
+\t\t\tfeatures.hp_has_tcp_brutal = hasKernelModule('brutal.ko');
+\t\t\tfeatures.hp_has_tproxy = hasKernelModule('nft_tproxy.ko') || access('/etc/modules.d/nft-tproxy');
+\t\t\tfeatures.hp_has_tun = hasKernelModule('tun.ko') || access('/etc/modules.d/30-tun');
+
+\t\t\treturn features;
+\t\t}
+\t},
+"""
+
+new_block = """\tsingbox_get_features: {
+\t\tcall: function() {
+\t\t\tlet features = getSingBoxFeatures();
+
+\t\t\tfeatures.hp_has_ip_full = access('/usr/libexec/ip-full');
+\t\t\tfeatures.hp_has_tcp_brutal = hasKernelModule('brutal.ko');
+\t\t\tfeatures.hp_has_tproxy = hasKernelModule('nft_tproxy.ko') || access('/etc/modules.d/nft-tproxy');
+\t\t\tfeatures.hp_has_tun = hasKernelModule('tun.ko') || access('/etc/modules.d/30-tun');
+
+\t\t\treturn features;
+\t\t}
+\t},
+"""
+
+if old_block not in text:
+    raise SystemExit("homeproxy: expected singbox_get_features block not found")
+
+text = text.replace(old_import, new_import, 1)
+text = text.replace(old_block, new_block, 1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+print("homeproxy: sing-box version/tag probe cached")
+PY
+say "homeproxy: sing-box feature probe cached (boot-primed)"
+
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
 # a fresh configuration, and U-Boot environment overrides still win.
@@ -385,6 +475,7 @@ honk           kenzok8/openwrt-honk
 honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
+homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci-defaults
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private

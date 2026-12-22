@@ -1,0 +1,9 @@
+#!/bin/sh
+
+# Probe once at first boot so the first HomeProxy page does not have to execute
+# the 54 MiB sing-box binary inside a 20 s LuCI RPC batch.
+[ -x /usr/bin/ucode ] && [ -x /usr/bin/sing-box ] || exit 0
+
+ucode -e 'import { getSingBoxFeatures } from "/etc/homeproxy/scripts/singbox_features.uc"; getSingBoxFeatures();'
+
+exit 0
