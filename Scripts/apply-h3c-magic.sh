@@ -111,7 +111,11 @@ fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$HOMEPROXY_DIR" "immortalwrt
 fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$WALL_DIR" "kenzok8/wall"
 
 say "== H3C Magic: installing honk, HomeProxy and geo data packages =="
-find "$TREE/package/feeds" -maxdepth 2 -type d \
+# Feeds are installed as symlinks under package/feeds/<feed>/<pkg>, and
+# OpenWrt's scan.awk gives feed entries precedence over package/<name>.  Drop
+# both symlinks and directories (the old -type d filter skipped symlinks, so
+# the feed's full 23 MiB v2ray-geodata shadowed our local CN/private copy).
+find "$TREE/package/feeds" -maxdepth 2 \
 	\( -name honk -o -name luci-app-honk -o -name homeproxy -o -name v2ray-geodata \) \
 	-exec rm -rf {} + 2>/dev/null || true
 rm -rf "$TREE/package/honk" "$TREE/package/luci-app-honk" \
@@ -123,6 +127,9 @@ cp -a "$HONK_DIR/luci-app-honk/." "$TREE/package/luci-app-honk/"
 find "$HOMEPROXY_DIR" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 cp -a "$WALL_DIR/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
+if find "$TREE/package/feeds" -maxdepth 2 -name v2ray-geodata -print -quit 2>/dev/null | grep -q .; then
+	die "v2ray-geodata feed symlink is still installed; local CN/private package would be shadowed"
+fi
 
 say "== H3C Magic: installing rootfs overlay (zram + HomeProxy feature cache) =="
 H3C_ROOTFS="$SRC_ROOT/device/h3c-magic/root"
@@ -188,6 +195,115 @@ block = re.sub(
 )
 open(path, "w", encoding="utf-8").write(text[:start] + block + text[end:])
 PY
+
+#=============================================================================
+# Honk low-memory defaults for the 256 MB HW-B board
+#=============================================================================
+# The descriptor-derived honk budget grows with RLIMIT_NOFILE.  With 65535
+# descriptors honk budgets ~2700 active TCP flows, a 2048-entry connection
+# pool and 1024 transient dials, which is far beyond what a 256 MB board can
+# hold alongside the NSS/Wi-Fi stack.  Cap HW-B at 8192 and use one Tokio
+# worker heap; NX54 (512 MB) keeps the upstream values.  The live UCI option
+# honk.main.worker_threads can override the worker count when needed.
+HONK_INIT="$TREE/package/honk/files/honk.init"
+[ -f "$HONK_INIT" ] || die "honk init script missing"
+python3 - "$HONK_INIT" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+if "honk_nofile=8192" in text:
+    print("honk init: low-memory limits already present")
+    raise SystemExit(0)
+
+old_local = (
+    "start_service() {\n"
+    "\tlocal enabled config_file ready_token ready_hash ready_runtime "
+    "ready_api_enabled ready_api_listen ready_clash_api_listen "
+    "ready_clash_api_secret_set old_ready_token drain_i\n"
+)
+new_local = old_local[:-1] + " mem_kb honk_nofile honk_workers\n"
+if old_local not in text:
+    raise SystemExit("honk init: start_service locals anchor not found")
+text = text.replace(old_local, new_local, 1)
+
+anchor = "\tprocd_open_instance main\n"
+if anchor not in text:
+    raise SystemExit("honk init: procd_open_instance anchor not found")
+budget = """\t# H3C HW-B (256 MB): cap the descriptor-derived control-plane budget and
+\t# Tokio worker heaps. NX54 (512 MB) keeps the upstream 65535 limit.
+\tmem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+\thonk_nofile=65535
+\tconfig_get honk_workers main worker_threads ''
+\tcase "$honk_workers" in
+\t\t''|*[!0-9]*|0) honk_workers= ;;
+\tesac
+\tcase "${mem_kb:-0}" in
+\t\t''|*[!0-9]*) ;;
+\t\t*)
+\t\t\tif [ "$mem_kb" -le 300000 ]; then
+\t\t\t\thonk_nofile=8192
+\t\t\t\t[ -n "$honk_workers" ] || honk_workers=1
+\t\t\tfi
+\t\t\t;;
+\tesac
+
+"""
+text = text.replace(anchor, budget + anchor, 1)
+
+old_env = "\t# shellcheck disable=SC2086\n\tprocd_set_param env $ready_env\n"
+new_env = (
+    "\t[ -n \"$honk_workers\" ] && "
+    "ready_env=\"$ready_env TOKIO_WORKER_THREADS=$honk_workers\"\n"
+    + old_env
+)
+if old_env not in text:
+    raise SystemExit("honk init: procd_set_param env anchor not found")
+text = text.replace(old_env, new_env, 1)
+
+old_limits = (
+    "\t# 控制面预算按 nofile 推算：默认 4096 只给到约 160 条 TCP 流 / 168 个 UDP 会话，\n"
+    "\t# 家用多设备很容易打满（README 已知限制）。拉高后 flow 预算跟着涨。\n"
+    "\tprocd_set_param limits nofile=\"65535 65535\"\n"
+)
+new_limits = (
+    "\t# Control-plane budgets derive from nofile. HW-B is capped at 8192 above;\n"
+    "\t# NX54 keeps the upstream 65535 budget.\n"
+    "\tprocd_set_param limits nofile=\"$honk_nofile $honk_nofile\"\n"
+)
+if old_limits not in text:
+    raise SystemExit("honk init: nofile limits anchor not found")
+text = text.replace(old_limits, new_limits, 1)
+open(path, "w", encoding="utf-8").write(text)
+print("honk init: HW-B nofile=8192/TOKIO_WORKER_THREADS=1, NX54 keeps 65535")
+PY
+
+HONK_CONFIG_DAE="$TREE/package/honk/files/config.dae"
+[ -f "$HONK_CONFIG_DAE" ] || die "honk config.dae missing"
+python3 - "$HONK_CONFIG_DAE" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+if "preconnect_node_count: 0" in text:
+    print("honk config: low-memory global defaults already present")
+    raise SystemExit(0)
+anchor = "    bootstrap_resolver: '223.5.5.5:53'\n"
+if anchor not in text:
+    raise SystemExit("honk config: bootstrap_resolver anchor not found")
+addition = (
+    anchor
+    + "    # H3C low-memory defaults: avoid the startup preconnect burst and\n"
+    + "    # cap physical proxy dials at 32 (upstream defaults: auto / 64).\n"
+    + "    preconnect_node_count: 0\n"
+    + "    udp_warm_node_count: 0\n"
+    + "    max_concurrent_dials: 32\n"
+)
+text = text.replace(anchor, addition, 1)
+open(path, "w", encoding="utf-8").write(text)
+print("honk config: preconnect=0, udp_warm=0, max_concurrent_dials=32")
+PY
+say "honk: HW-B low-memory limits (nofile 8192, 1 worker), preconnect=0, dials=32"
 
 #=============================================================================
 # Ignore image size limits: keep oversized images, only warn in the log.
@@ -429,7 +545,8 @@ say "homeproxy: sing-box feature probe cached (boot-primed)"
 # data[2].hosts map, which now fails with:
 #   TypeError: hosts.getIPHints is not a function or its return value is not iterable
 # network.getHostHints() already returns a network.Hosts instance; pass it
-# through unchanged.
+# through unchanged. Keep a small adapter for older LuCI builds that still
+# return a raw map so fwtool works on either generation.
 HOMEPROXY_CLIENT="$TREE/package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js"
 [ -f "$HOMEPROXY_CLIENT" ] ||
 	die "missing HomeProxy client view: $HOMEPROXY_CLIENT"
@@ -442,7 +559,60 @@ with open(path, encoding="utf-8") as f:
     text = f.read()
 
 old = "\t\t    hosts = data[2]?.hosts;\n"
-new = "\t\t    hosts = data[2];\n"
+new = """\t\t    hosts = data[2];
+
+\t\t/* Newer LuCI returns a network.Hosts instance; older LuCI builds
+\t\t * return the raw host map directly. Normalize either input so both
+\t\t * the old and new fwtool APIs can enumerate host hints. */
+\t\tif (typeof hosts?.getIPHints != 'function') {
+\t\t\tconst rawHosts = hosts?.hosts || hosts || {};
+\t\t\tconst compatibleHosts = {};
+
+\t\t\tfor (const mac in rawHosts)
+\t\t\t\tcompatibleHosts[mac] = rawHosts[mac];
+
+\t\t\tObject.defineProperties(compatibleHosts, {
+\t\t\t\tgetIPHints: {
+\t\t\t\t\tvalue: function(family) {
+\t\t\t\t\t\tconst rv = [];
+
+\t\t\t\t\t\tfor (const [fam, key, oldkey] of [['ipv4', 'ipaddrs', 'ipv4'], ['ipv6', 'ip6addrs', 'ipv6']]) {
+\t\t\t\t\t\t\tconst hints = {};
+
+\t\t\t\t\t\t\tif (family && family != fam)
+\t\t\t\t\t\t\t\tcontinue;
+
+\t\t\t\t\t\t\tfor (const mac in rawHosts)
+\t\t\t\t\t\t\t\tfor (const addr of L.toArray(rawHosts[mac][key] || rawHosts[mac][oldkey]))
+\t\t\t\t\t\t\t\t\thints[addr] = rawHosts[mac].name || mac;
+
+\t\t\t\t\t\t\tfor (const addr of L.sortedKeys(hints, null, 'addr'))
+\t\t\t\t\t\t\t\trv.push([addr, hints[addr]]);
+\t\t\t\t\t\t}
+
+\t\t\t\t\t\treturn rv;
+\t\t\t\t\t}
+\t\t\t\t},
+\t\t\t\tgetMACHints: {
+\t\t\t\t\tvalue: function(preferIp6) {
+\t\t\t\t\t\tconst rv = [];
+
+\t\t\t\t\t\tfor (const mac in rawHosts) {
+\t\t\t\t\t\t\tconst hint = rawHosts[mac].name ||
+\t\t\t\t\t\t\t\tL.toArray(rawHosts[mac][preferIp6 ? 'ip6addrs' : 'ipaddrs'] || rawHosts[mac][preferIp6 ? 'ipv6' : 'ipv4'])[0] ||
+\t\t\t\t\t\t\t\tL.toArray(rawHosts[mac][preferIp6 ? 'ipaddrs' : 'ip6addrs'] || rawHosts[mac][preferIp6 ? 'ipv4' : 'ipv6'])[0];
+
+\t\t\t\t\t\t\trv.push([mac, hint]);
+\t\t\t\t\t\t}
+
+\t\t\t\t\t\treturn rv.sort((a, b) => L.naturalCompare(a[0], b[0]));
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t});
+
+\t\t\thosts = compatibleHosts;
+\t\t}
+"""
 
 if new in text and old not in text:
     print("homeproxy: network.Hosts already passed to fwtool")
@@ -545,7 +715,8 @@ homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci
 homeproxy_luci_api network.Hosts passed to fwtool; node import uses ui.hideModal
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
-geoip_dataset  geoip-only-cn-private
+geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed symlink removed)
+honk_lowmem    HW-B nofile=8192, TOKIO_WORKER_THREADS=1, preconnect=0, max_concurrent_dials=32
 zram           kernel zram + zram-swap (128 MiB HW-B / 256 MiB NX54, lzo)
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF

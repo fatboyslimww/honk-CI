@@ -44,7 +44,7 @@ publishes the `einat-p2` release. This repository only downloads the binary
 | `QCA-PPE` | IPQ60XX / IPQ807X (wifi yes/no) | ImmortalWrt `v25.12.2` | **PPE** / flowtable variant |
 | `QCA-NSS` | IPQ60XX / IPQ807X (same four configs) | ImmortalWrt `v25.12.2` + QCA NSS overlay | **NSS firmware** variant (QSDK 12.5) |
 | `PZ-L8` | PZ-L8 | ImmortalWrt `v25.12.2` + mufeng05 NSS | QSDK 14.0 NSS image with honk, HomeProxy, luci-light and zram |
-| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS` (Linux 6.18) | IPQ5018 `stmmac` + QSDK 14.0 NSS image, honk, HomeProxy, CN/private geoip, zram (HW-B 128 MiB / NX54 256 MiB) |
+| `H3C-MAGIC-NSS` | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54` | pinned `FlyFish-go/H3C-Magic-NSS` (Linux 6.18) | IPQ5018 `stmmac` + QSDK 14.0 NSS image, honk with low-memory limits on HW-B, HomeProxy, CN/private geoip, zram (HW-B 128 MiB / NX54 256 MiB) |
 | `MTK-ALL` | MEDIATEK-WIFI-YES/NO | ImmortalWrt `v25.12.2` | MediaTek |
 | `RASPBERRYPI` | RASPBERRYPI-3 / -4 / -5 | ImmortalWrt `v25.12.2` | Raspberry Pi 3/4/5 (bcm27xx), stock package set |
 | `ROCKCHIP` | ROCKCHIP | ImmortalWrt `v25.12.2` | the Rockchip eBPF image (same stack as X86), including the out-of-tree NSY G68-PLUS board support |

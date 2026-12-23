@@ -113,8 +113,17 @@ jobs:
           grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
           grep -Fq 'hosts = data[2];' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           ! grep -Fq 'data[2]?.hosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
+          grep -Fq 'compatibleHosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           grep -Fq '() => ui.hideModal()' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
           ! grep -Fq 'L.ui.hideModal' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
+          ! find package/feeds -maxdepth 2 -name v2ray-geodata -print -quit | grep -q .
+          grep -Fq 'GEOIP_FILE:=geoip-only-cn-private.dat' package/v2ray-geodata/Makefile
+          grep -Fq 'URL_FILE:=geoip-only-cn-private.dat' package/v2ray-geodata/Makefile
+          grep -Fq 'HASH:=8d7156bb28f76e26eed184e39cf3f87e27300f0844086e998f448bb681ed62ba' package/v2ray-geodata/Makefile
+          grep -Fq 'honk_nofile=8192' package/honk/files/honk.init
+          grep -Fq 'TOKIO_WORKER_THREADS=$honk_workers' package/honk/files/honk.init
+          grep -Fq 'preconnect_node_count: 0' package/honk/files/config.dae
+          grep -Fq 'max_concurrent_dials: 32' package/honk/files/config.dae
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -125,6 +134,10 @@ jobs:
             sleep 15
             make download -j"$(nproc)"
           }
+          # The feed symlink used to shadow our local v2ray-geodata patch and
+          # pull the full 23 MiB geoip.dat. Fail fast if that ever regresses.
+          find dl -maxdepth 1 -name 'geoip-only-cn-private.dat.*' -size -1M -print -quit | grep -q .
+          ! find dl -maxdepth 1 -name 'geoip.dat.*' -size +1M -print -quit | grep -q .
           find dl -type f -size -1024c -print -delete || true
 
       - name: Compile firmware
@@ -150,6 +163,8 @@ jobs:
           ls "$FIRMWARE"/*.manifest >/dev/null
           grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
           grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
+          # Never let a 23 MiB full GeoIP slip into the compiled rootfs again.
+          ! find build_dir -type f -path '*/usr/share/v2ray/geoip.dat' -size +1M -print -quit 2>/dev/null | grep -q .
           mkdir -p "$GITHUB_WORKSPACE/upload"
           cat > "$GITHUB_WORKSPACE/upload/provenance-H3C-MAGIC-NSS.txt" <<EOF
           config          H3C-MAGIC-NSS
@@ -166,6 +181,7 @@ jobs:
           homeproxy       immortalwrt/homeproxy
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
           geoip_dataset   geoip-only-cn-private
+          honk_lowmem     HW-B nofile=8192, TOKIO_WORKER_THREADS=1, preconnect=0, max_concurrent_dials=32
           swap            zram-swap, 128 MiB (HW-B) / 256 MiB (NX54), lzo
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
@@ -242,6 +258,8 @@ jobs:
             HomeProxy：首次启动缓存 sing-box 版本/标签，避免首页 RPC 超时
             HomeProxy：适配 LuCI network.Hosts / fwtool API
             HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
+            GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
+            honk：HW-B 限制 nofile 8192 / 1 Tokio worker / preconnect 0 / dials 32
             Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
             配置：H3C-MAGIC-NSS
 
