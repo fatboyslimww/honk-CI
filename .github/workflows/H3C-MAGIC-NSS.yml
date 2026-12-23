@@ -136,7 +136,9 @@ jobs:
           }
           # The feed symlink used to shadow our local v2ray-geodata patch and
           # pull the full 23 MiB geoip.dat. Fail fast if that ever regresses.
-          find dl -maxdepth 1 -name 'geoip-only-cn-private.dat.*' -size -1M -print -quit | grep -q .
+          # GNU find rounds -size up to whole units, so -size -1M only matches
+          # empty files; use -1024k to accept the ~236 KiB CN/private dataset.
+          find dl -maxdepth 1 -name 'geoip-only-cn-private.dat.*' -size -1024k -print -quit | grep -q .
           ! find dl -maxdepth 1 -name 'geoip.dat.*' -size +1M -print -quit | grep -q .
           find dl -type f -size -1024c -print -delete || true
 
