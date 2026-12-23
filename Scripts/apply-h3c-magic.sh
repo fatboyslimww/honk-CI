@@ -422,7 +422,7 @@ PY
 say "homeproxy: sing-box feature probe cached (boot-primed)"
 
 #=============================================================================
-# HomeProxy: pass network.Hosts instance to fwtool
+# HomeProxy: LuCI API compatibility
 #=============================================================================
 # OpenWrt LuCI cd9cb55ac8 changed tools/firewall.js to build choices through
 # hosts.getIPHints()/getMACHints(). HomeProxy was still passing the raw
@@ -456,6 +456,36 @@ with open(path, "w", encoding="utf-8") as f:
 print("homeproxy: network.Hosts instance passed to fwtool")
 PY
 say "homeproxy: client view uses the network.Hosts API expected by fwtool"
+
+# The node import view still used the removed L.ui shortcut. Use the ui class
+# imported by the view instead; otherwise importing subscription nodes throws
+# "Cannot read properties of undefined (reading 'hideModal')".
+HOMEPROXY_NODE="$TREE/package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js"
+[ -f "$HOMEPROXY_NODE" ] ||
+	die "missing HomeProxy node view: $HOMEPROXY_NODE"
+
+python3 - "$HOMEPROXY_NODE" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+old = "\t\t\t\t\t\t\t\t\t.then(L.ui.hideModal)\n"
+new = "\t\t\t\t\t\t\t\t\t.then(() => ui.hideModal())\n"
+
+if new in text and old not in text:
+    print("homeproxy: node view already uses ui.hideModal")
+    raise SystemExit(0)
+if old not in text:
+    raise SystemExit("homeproxy: expected .then(L.ui.hideModal) anchor not found")
+
+text = text.replace(old, new, 1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+print("homeproxy: replaced removed L.ui shortcut in node import")
+PY
+say "homeproxy: node view uses the ui class instead of removed L.ui"
 
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
@@ -512,7 +542,7 @@ honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
 homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci-defaults
-homeproxy_hosts network.Hosts instance passed to fwtool (getIPHints/getMACHints)
+homeproxy_luci_api network.Hosts passed to fwtool; node import uses ui.hideModal
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private

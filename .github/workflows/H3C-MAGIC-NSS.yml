@@ -113,6 +113,8 @@ jobs:
           grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
           grep -Fq 'hosts = data[2];' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           ! grep -Fq 'data[2]?.hosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
+          grep -Fq '() => ui.hideModal()' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
+          ! grep -Fq 'L.ui.hideModal' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -239,6 +241,7 @@ jobs:
                   （honk / HomeProxy 二选一启用）
             HomeProxy：首次启动缓存 sing-box 版本/标签，避免首页 RPC 超时
             HomeProxy：适配 LuCI network.Hosts / fwtool API
+            HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
             Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
             配置：H3C-MAGIC-NSS
 
