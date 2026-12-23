@@ -421,6 +421,42 @@ print("homeproxy: sing-box version/tag probe cached")
 PY
 say "homeproxy: sing-box feature probe cached (boot-primed)"
 
+#=============================================================================
+# HomeProxy: pass network.Hosts instance to fwtool
+#=============================================================================
+# OpenWrt LuCI cd9cb55ac8 changed tools/firewall.js to build choices through
+# hosts.getIPHints()/getMACHints(). HomeProxy was still passing the raw
+# data[2].hosts map, which now fails with:
+#   TypeError: hosts.getIPHints is not a function or its return value is not iterable
+# network.getHostHints() already returns a network.Hosts instance; pass it
+# through unchanged.
+HOMEPROXY_CLIENT="$TREE/package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js"
+[ -f "$HOMEPROXY_CLIENT" ] ||
+	die "missing HomeProxy client view: $HOMEPROXY_CLIENT"
+
+python3 - "$HOMEPROXY_CLIENT" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+old = "\t\t    hosts = data[2]?.hosts;\n"
+new = "\t\t    hosts = data[2];\n"
+
+if new in text and old not in text:
+    print("homeproxy: network.Hosts already passed to fwtool")
+    raise SystemExit(0)
+if old not in text:
+    raise SystemExit("homeproxy: expected hosts = data[2]?.hosts anchor not found")
+
+text = text.replace(old, new, 1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+print("homeproxy: network.Hosts instance passed to fwtool")
+PY
+say "homeproxy: client view uses the network.Hosts API expected by fwtool"
+
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
 # a fresh configuration, and U-Boot environment overrides still win.
@@ -476,6 +512,7 @@ honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
 homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci-defaults
+homeproxy_hosts network.Hosts instance passed to fwtool (getIPHints/getMACHints)
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private

@@ -1,6 +1,6 @@
 # H3C Magic NSS: HW-B and NX54
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Scope
 
@@ -59,10 +59,13 @@ copy of the H3C tree in this repository.
   cache only the sing-box version/build tags (keyed by the executable
   identity), while keeping the kernel-module checks live. A first-boot
   uci-defaults script primes the cache, so opening the HomeProxy page does not
-  execute the ~54 MiB `sing-box` binary inside a 20 s LuCI RPC batch. Image size
-  limits are intentionally ignored for these builds, so the combined image may
-  exceed the stock 40/45.25 MiB slots; only flash it on a layout with enough
-  room (see the upstream large-partition instructions).
+  execute the ~54 MiB `sing-box` binary inside a 20 s LuCI RPC batch. The
+  client view also passes the `network.Hosts` instance directly to
+  `fwtool.addIPOption()` / `addMACOption()`, matching the
+  `getIPHints()` / `getMACHints()` API added in OpenWrt LuCI `cd9cb55ac8`.
+  Image size limits are intentionally ignored for these builds, so the combined
+  image may exceed the stock 40/45.25 MiB slots; only flash it on a layout with
+  enough room (see the upstream large-partition instructions).
 - `v2ray-geoip` is patched to install `geoip-only-cn-private.dat` as
   `/usr/share/v2ray/geoip.dat`. The full global file is 23 MiB; the shipped
   honk rules only ask for `geoip:cn`, so the smaller subset saves the image
