@@ -72,6 +72,11 @@ copy of the H3C tree in this repository.
   these builds, so the combined image may exceed the stock 40/45.25 MiB slots;
   only flash it on a layout with enough room (see the upstream large-partition
   instructions).
+- `ucode-mod-math` is selected explicitly and added to HomeProxy's
+  `LUCI_DEPENDS`. HomeProxy's `generate_client.uc` imports `isnan` from
+  `'math'`, but current OpenWrt main's `luci-base` no longer pulls that module;
+  without it, starting HomeProxy fails with
+  `Syntax error: Unable to resolve path for module 'math'`.
 - `v2ray-geoip` is patched to install `geoip-only-cn-private.dat` (~236 KiB) as
   `/usr/share/v2ray/geoip.dat`. The full global file is ~23 MiB; the shipped
   honk rules only ask for `geoip:cn`, so the smaller subset saves both image
@@ -138,6 +143,18 @@ reductions, in order of impact, are:
    socket buffer and has an 8 MiB ingest budget, but the package rewrites
    `nfqueue_enable` in several maintenance paths, so this requires patching
    `honk/files/control.sh` and `maintenance.sh` as well as `config.dae`.
+
+### ath11k `firmware-2.bin` log
+
+`procd: Could not find firmware /lib/firmware/ath11k/IPQ5018/hw1.0/firmware-2.bin`
+is expected noise with the IPQ5018 split firmware package. The kernel ath11k
+driver probes the optional API2 `firmware-2.bin` first, and falls back to API1
+when it is absent. The image contains the actual split firmware
+(`q6_fw.mdt`, `m3_fw.mdt` and `board-2.bin` under both
+`ath11k/IPQ5018/hw1.0/` and `ath11k/QCN6122/hw1.0/`). Do not create a fake
+`firmware-2.bin` symlink; if Wi-Fi actually fails to come up, check
+`logread | grep -iE 'ath11k|qcn6122|wlan'` and `wifi status` for the real
+firmware error.
 
 ## Flashing
 

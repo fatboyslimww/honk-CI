@@ -48,6 +48,7 @@ for sym in \
 	CONFIG_PACKAGE_luci-app-honk=y \
 	CONFIG_PACKAGE_luci-app-homeproxy=y \
 	CONFIG_PACKAGE_sing-box=y \
+	CONFIG_PACKAGE_ucode-mod-math=y \
 	CONFIG_PACKAGE_v2ray-geoip=y \
 	CONFIG_PACKAGE_v2ray-geosite=y \
 	CONFIG_PACKAGE_kmod-nft-tproxy=y \

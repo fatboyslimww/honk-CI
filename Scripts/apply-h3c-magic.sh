@@ -538,6 +538,40 @@ PY
 say "homeproxy: sing-box feature probe cached (boot-primed)"
 
 #=============================================================================
+# HomeProxy: declare the ucode math module it imports
+#=============================================================================
+# HomeProxy's generate_client.uc imports `isnan` from 'math', but upstream
+# luci-app-homeproxy does not list ucode-mod-math in LUCI_DEPENDS and current
+# OpenWrt main luci-base no longer pulls it. Without it, enabling HomeProxy
+# fails to start with:
+#   Syntax error: Unable to resolve path for module 'math'
+HOMEPROXY_MK="$TREE/package/homeproxy/Makefile"
+[ -f "$HOMEPROXY_MK" ] || die "missing HomeProxy Makefile: $HOMEPROXY_MK"
+
+python3 - "$HOMEPROXY_MK" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+
+old = "\t+ucode-mod-digest\n"
+new = "\t+ucode-mod-digest \\\n\t+ucode-mod-math\n"
+
+if "\t+ucode-mod-math\n" in text:
+    print("homeproxy: ucode-mod-math dependency already declared")
+    raise SystemExit(0)
+if old not in text:
+    raise SystemExit("homeproxy: expected +ucode-mod-digest anchor not found")
+
+text = text.replace(old, new, 1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+print("homeproxy: added ucode-mod-math dependency")
+PY
+say "homeproxy: ucode-mod-math dependency declared for generate_client.uc"
+
+#=============================================================================
 # HomeProxy: LuCI API compatibility
 #=============================================================================
 # OpenWrt LuCI cd9cb55ac8 changed tools/firewall.js to build choices through
@@ -713,6 +747,7 @@ homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
 homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci-defaults
 homeproxy_luci_api network.Hosts passed to fwtool; node import uses ui.hideModal
+homeproxy_ucode ucode-mod-math explicitly selected for generate_client.uc
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed symlink removed)

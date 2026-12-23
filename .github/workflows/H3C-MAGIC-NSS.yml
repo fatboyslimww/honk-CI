@@ -111,6 +111,8 @@ jobs:
           test -x files/etc/uci-defaults/luci-homeproxy-features
           test -f files/etc/homeproxy/scripts/singbox_features.uc
           grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
+          grep -qx 'CONFIG_PACKAGE_ucode-mod-math=y' .config
+          grep -Fq '+ucode-mod-math' package/homeproxy/Makefile
           grep -Fq 'hosts = data[2];' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           ! grep -Fq 'data[2]?.hosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           grep -Fq 'compatibleHosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
@@ -165,6 +167,7 @@ jobs:
           ls "$FIRMWARE"/*.manifest >/dev/null
           grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
           grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
+          grep -q '^ucode-mod-math - ' "$FIRMWARE"/*.manifest
           # Never let a 23 MiB full GeoIP slip into the compiled rootfs again.
           ! find build_dir -type f -path '*/usr/share/v2ray/geoip.dat' -size +1M -print -quit 2>/dev/null | grep -q .
           mkdir -p "$GITHUB_WORKSPACE/upload"
@@ -182,6 +185,7 @@ jobs:
           proxy           honk (kenzok8/openwrt-honk, stock NSS core)
           homeproxy       immortalwrt/homeproxy
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
+          homeproxy_ucode ucode-mod-math (generate_client.uc math import)
           geoip_dataset   geoip-only-cn-private
           honk_lowmem     HW-B nofile=8192, TOKIO_WORKER_THREADS=1, preconnect=0, max_concurrent_dials=32
           swap            zram-swap, 128 MiB (HW-B) / 256 MiB (NX54), lzo
@@ -260,6 +264,7 @@ jobs:
             HomeProxy：首次启动缓存 sing-box 版本/标签，避免首页 RPC 超时
             HomeProxy：适配 LuCI network.Hosts / fwtool API
             HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
+            HomeProxy：显式安装 ucode-mod-math，修复 generate_client.uc 启动报错
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
             honk：HW-B 限制 nofile 8192 / 1 Tokio worker / preconnect 0 / dials 32
             Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
