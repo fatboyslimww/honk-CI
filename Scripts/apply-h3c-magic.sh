@@ -144,6 +144,26 @@ chmod 0755 "$TREE/files/etc/uci-defaults/luci-homeproxy-features"
 say "HomeProxy feature probe cached at boot; zram intentionally not installed"
 
 #=============================================================================
+# ath11k 256M profile: avoid order-9 WBM idle-link descriptor allocations
+#=============================================================================
+# QCN6122 5 GHz firmware becomes ready late in boot, when the 256 MB DMA zone
+# is fragmented into <=512 KiB blocks. ath11k_dp_link_desc_setup otherwise
+# requests 4 MiB as two 2 MiB coherent DMA banks per radio, which fails with
+# "page allocation failure: order:9" and leaves 5 GHz without a DP. The patch
+# keeps the 256M profile at 8192 descriptors in 256 KiB banks.
+ATH11K_PATCH_DIR="$TREE/package/kernel/mac80211/patches/nss-extra/ath11k"
+[ -d "$ATH11K_PATCH_DIR" ] ||
+	die "missing ath11k nss-extra patch directory: $ATH11K_PATCH_DIR"
+[ -f "$ATH11K_PATCH_DIR/999-998-ath11k-pick-the-memory-profile-at-run-time.patch" ] ||
+	die "ath11k runtime memory-profile patch is missing; link-desc patch ordering is unsafe"
+install -m 0644 "$SRC_ROOT/patches/h3c/ath11k-256m-link-desc.patch" \
+	"$ATH11K_PATCH_DIR/999-999-ath11k-256m-link-desc.patch"
+grep -Fq 'DP_LINK_DESC_COUNT_256M' \
+	"$ATH11K_PATCH_DIR/999-999-ath11k-256m-link-desc.patch" ||
+	die "ath11k link-desc patch was not installed"
+say "ath11k: 256M profile caps link descriptors at 8192 in 256 KiB DMA banks"
+
+#=============================================================================
 # H3C HW-B (256 MB): remove honk and unused USB/ext4 kernel modules
 #=============================================================================
 # ipq5018.dtsi keeps usb@8af8800 disabled and neither H3C board has a USB
@@ -804,6 +824,7 @@ homeproxy_ucode ucode-mod-math explicitly selected for generate_client.uc
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed symlink removed)
+ath11k_256m    link-desc pool 8192 in 256 KiB banks; NSS 256M alloc profile enabled
 honk_lowmem    NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
 zram           removed (not installed)
 hw_b_plugins   honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed

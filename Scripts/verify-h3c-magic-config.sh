@@ -37,6 +37,8 @@ for sym in \
 	CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_h3c_magic-nx54=y \
 	CONFIG_NSS_MEM_PROFILE_LOW=y \
 	CONFIG_NSS_FIRMWARE_VERSION_12_2=y \
+	CONFIG_ATH11K_NSS_SUPPORT=y \
+	CONFIG_ATH11K_NSS_MEM_PROFILE_256M=y \
 	CONFIG_PACKAGE_nss-tools-dwmac=y \
 	CONFIG_PACKAGE_nss-firmware=y \
 	CONFIG_PACKAGE_h3c-magic-defaults=y \

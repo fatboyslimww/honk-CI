@@ -36,6 +36,7 @@ FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
   + HW-B: HomeProxy + sing-box (honk, v2ray-geodata and honk-only kmods removed)
   + v2ray-geoip / v2ray-geosite for NX54 (geoip reduced to CN/private)
   + 256 MB module pruning (no zram; no unused USB/ext4 stacks)
+  + ath11k 256M: WBM link-desc pool 8192 in 256 KiB DMA banks
 ```
 
 `Scripts/apply-h3c-magic.sh` verifies the source commit, installs the packages,
@@ -110,6 +111,19 @@ copy of the H3C tree in this repository.
   Note that `usbcore` and `usb-common` are built into the kernel; this removes
   the loadable xHCI/DWC3 modules and their auto-load hooks, not the built-in
   USB core. NX54 (512 MB) keeps its default module set, including honk.
+- 5 GHz Wi-Fi bring-up on 256 MB HW-B: `ath11k` selects its 256M runtime
+  profile from the managed RAM (<384 MB). The upstream profile still built
+  the WBM idle-link pool as 32768 descriptors per radio (4 MiB) in two 2 MiB
+  `dma_alloc_coherent` banks (order 9). QCN6122 firmware becomes ready about
+  45 s after boot, when the DMA zone is fragmented into <=512 KiB blocks; the
+  allocation then failed with `page allocation failure: order:9` and
+  `ath11k b00a040.wifi: failed to init DP: -12`, intermittently leaving the
+  5 GHz SSID absent. `patches/h3c/ath11k-256m-link-desc.patch` caps the 256M
+  pool at 8192 descriptors and allocates it in 256 KiB banks (order 6),
+  saving 3 MiB per radio (6 MiB for both radios).
+  `CONFIG_ATH11K_NSS_MEM_PROFILE_256M=y` also enables the tree's 256M NSS
+  host-TX/CE allocation reductions; the runtime guard keeps NX54 (512 MB,
+  1G profile) on the normal allocations.
 - Web console: `uhttpd` listens on both HTTP(80) and HTTPS(443), with
   `redirect_https=0`. `px5g-mbedtls` + `libustream-mbedtls` generate the
   self-signed `/etc/uhttpd.crt` / `/etc/uhttpd.key` on first boot.
