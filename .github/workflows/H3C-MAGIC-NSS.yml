@@ -6,7 +6,8 @@
 # stmmac + QSDK 14.0 NSS dataplane, H3C FIT/web-upgrade image builders and H3C
 # flash layout in FlyFish-go/H3C-Magic-NSS are tied to that kernel. All other
 # regular targets build from ImmortalWrt stable v25.12.2 (Linux 6.12).
-# Scripts/apply-h3c-magic.sh adds this repository's honk + HomeProxy + zram set.
+# Scripts/apply-h3c-magic.sh adds this repository's honk + HomeProxy set and
+# 256 MB HW-B pruning (no zram; no honk, unused USB/ext4 kernel modules).
 #
 # Deliberately manual-only for now. Do not add the Auto-Clean workflow_run
 # trigger until the first image has been validated on hardware.
@@ -74,7 +75,7 @@ jobs:
             gawk gcc-multilib gettext git glibc-source libelf-dev libncurses-dev \
             libssl-dev libtool make patch perl pkg-config python3 python3-dev \
             python3-pyelftools python3-setuptools rsync swig u-boot-tools \
-            unzip wget xz-utils zlib1g-dev zstd
+            squashfs-tools unzip wget xz-utils zlib1g-dev zstd
           sudo timedatectl set-timezone "Asia/Shanghai" || true
 
       - name: Checkout pinned H3C Magic NSS source
@@ -103,11 +104,17 @@ jobs:
           bash Scripts/apply-h3c-magic.sh "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
           echo "== resolved target =="
-          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_TARGET_DEVICE_.*h3c_magic|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-homeproxy|sing-box|v2ray-geoip|v2ray-geosite|zram-swap|kmod-zram|uhttpd|px5g-mbedtls)=' .config
-          grep -qx 'CONFIG_PACKAGE_kmod-zram=y' .config
-          grep -qx 'CONFIG_PACKAGE_zram-swap=y' .config
-          test -x files/etc/uci-defaults/95-h3c-zram
-          test -f files/etc/sysctl.d/31-h3c-zram.conf
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_TARGET_DEVICE_.*h3c_magic|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-homeproxy|sing-box|v2ray-geoip|v2ray-geosite|uhttpd|px5g-mbedtls)=' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-zram=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_zram-swap=[ym]$' .config
+          grep -Fq -- '-kmod-usb3' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-kmod-fs-ext4' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-honk -luci-app-honk' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-v2ray-geoip -v2ray-geosite' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-coreutils -coreutils-stat -curl -libcurl4' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-sqlite3-cli -libsqlite3-0 -ucode-mod-socket' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-kmod-nft-queue -kmod-nfnetlink-queue' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-kmod-sched-core -kmod-sched-bpf -kmod-veth' target/linux/qualcommax/image/ipq50xx.mk
           test -x files/etc/uci-defaults/luci-homeproxy-features
           test -f files/etc/homeproxy/scripts/singbox_features.uc
           grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
@@ -165,8 +172,8 @@ jobs:
           KVER=$(grep -h -oE '^kernel - [0-9][^ ]*' "$FIRMWARE"/*.manifest 2>/dev/null |
             head -1 | awk '{print $3}')
           ls "$FIRMWARE"/*.manifest >/dev/null
-          grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
-          grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
           grep -q '^ucode-mod-math - ' "$FIRMWARE"/*.manifest
           # Never let a 23 MiB full GeoIP slip into the compiled rootfs again.
           ! find build_dir -type f -path '*/usr/share/v2ray/geoip.dat' -size +1M -print -quit 2>/dev/null | grep -q .
@@ -187,8 +194,10 @@ jobs:
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
           homeproxy_ucode ucode-mod-math (generate_client.uc math import)
           geoip_dataset   geoip-only-cn-private
-          honk_lowmem     HW-B nofile=8192, TOKIO_WORKER_THREADS=1, preconnect=0, max_concurrent_dials=32
-          swap            zram-swap, 128 MiB (HW-B) / 256 MiB (NX54), lzo
+          honk_lowmem     NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
+          zram            removed (not installed)
+          hw_b_plugins    honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed
+          hw_b_modules    USB host stack (xhci-hcd/dwc3) + ext4 kmods excluded
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
           install -m 0644 "$GITHUB_WORKSPACE/Config/H3C-MAGIC-NSS.txt" \
@@ -216,6 +225,75 @@ jobs:
           test -s "$UPLOAD"/*h3c_magic-nx54-squashfs-sysupgrade.bin
           test -s "$UPLOAD"/*h3c_magic-nx54-squashfs-factory-nx54.bin
           ls -lh "$UPLOAD"
+
+      - name: Verify 256 MB HW-B pruning
+        if: ${{ success() && !inputs.TEST }}
+        run: |
+          set -eu
+          FIRMWARE="$GITHUB_WORKSPACE/openwrt/bin/targets/qualcommax/ipq50xx"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          tar -xf "$FIRMWARE"/*h3c_magic-rc3000-v1-squashfs-sysupgrade.bin -C "$TMP"
+          ROOT="$TMP/sysupgrade-h3c_magic-rc3000-v1/root"
+          LIST=$(unsquashfs -ll "$ROOT")
+          for pat in \
+            '/usr/bin/honk-core' \
+            '/etc/init.d/honk' \
+            '/etc/config/honk' \
+            '/etc/honk' \
+            '/etc/uci-defaults/90-honk' \
+            '/lib/upgrade/keep.d/honk' \
+            '/usr/share/honk/' \
+            '/usr/share/doona/' \
+            '/usr/share/licenses/honk' \
+            '/usr/share/luci-app-honk' \
+            '/usr/share/rpcd/acl.d/luci-app-honk.json' \
+            '/usr/lib/lua/luci/i18n/honk' \
+            '/usr/libexec/rpcd/honk' \
+            '/www/luci-static/resources/view/honk' \
+            '/usr/share/luci/menu.d/luci-app-honk.json' \
+            '/etc/rc.d/S95honk' \
+            '/usr/share/v2ray/geoip.dat' \
+            '/usr/share/v2ray/geosite.dat' \
+            '/usr/share/xray/geoip.dat' \
+            '/usr/share/xray/geosite.dat' \
+            '/usr/bin/curl' \
+            '/usr/lib/libcurl\.so\.4' \
+            '/usr/bin/sqlite3' \
+            '/usr/lib/libsqlite3\.so\.0' \
+            '/usr/lib/ucode/socket\.so' \
+            '/usr/libexec/stat-coreutils' \
+            '/etc/modules.d/nft-queue' \
+            '/etc/modules.d/nfnetlink-queue' \
+            '/etc/modules.d/70-sched-core' \
+            '/etc/modules.d/72-sched-bpf' \
+            '/etc/modules.d/30-veth' \
+            '/lib/modules/.*/act_bpf\.ko' \
+            '/lib/modules/.*/cls_bpf\.ko' \
+            '/lib/modules/.*/sch_htb\.ko' \
+            '/lib/modules/.*/veth\.ko' \
+            '/lib/modules/.*/nfnetlink_queue\.ko' \
+            '/lib/modules/.*/nft_queue\.ko' \
+            '/lib/modules/.*/xhci-hcd\.ko' \
+            '/lib/modules/.*/xhci-pci\.ko' \
+            '/lib/modules/.*/xhci-plat-hcd\.ko' \
+            '/lib/modules/.*/dwc3\.ko' \
+            '/lib/modules/.*/dwc3-qcom.*\.ko' \
+            '/lib/modules/.*/roles\.ko' \
+            '/lib/modules/.*/ext4\.ko' \
+            '/etc/modules\.d/20-usb-core' \
+            '/etc/modules\.d/20-usb-common' \
+            '/etc/modules\.d/54-usb-xhci-hcd' \
+            '/etc/modules\.d/54-usb3' \
+            '/etc/modules\.d/54-usb-dwc3' \
+            '/etc/modules\.d/53-usb-dwc3-qcom' \
+            '/etc/modules\.d/30-fs-ext4'; do
+            if printf '%s\n' "$LIST" | grep -Eq "$pat"; then
+              echo "!! HW-B rootfs still contains $pat" >&2
+              exit 1
+            fi
+          done
+          echo "HW-B rootfs: honk/v2ray, honk-only kmods (incl. sched-core), USB host stack and ext4 absent"
 
       - name: Collect config-only artifact
         if: ${{ inputs.TEST }}
@@ -259,15 +337,14 @@ jobs:
             内核：Linux 6.18（H3C-Magic-NSS 固定树）
             数据面：stmmac + NSS / ECM
             NSS 驱动：QSDK 14.0（2026-07-29, 705629d）
-            代理：honk + luci-app-honk；HomeProxy + sing-box
-                  （honk / HomeProxy 二选一启用）
+            代理：NX54 提供 honk + HomeProxy（二选一启用）；HW-B 仅 HomeProxy + sing-box
             HomeProxy：首次启动缓存 sing-box 版本/标签，避免首页 RPC 超时
             HomeProxy：适配 LuCI network.Hosts / fwtool API
             HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
             HomeProxy：显式安装 ucode-mod-math，修复 generate_client.uc 启动报错
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
-            honk：HW-B 限制 nofile 8192 / 1 Tokio worker / preconnect 0 / dials 32
-            Swap：zram-swap（HW-B 128 MiB / NX54 256 MiB，lzo）
+            honk：NX54 使用 preconnect 0 / dials 32；HW-B 移除 honk/luci-app-honk 及独占依赖（v2ray-geodata、TC/NFQUEUE/veth、curl/sqlite3/coreutils）
+            内存：不安装 zram；HW-B 移除闲置 USB 主机控制器（xhci-hcd/dwc3）与 ext4 内核模块
             配置：H3C-MAGIC-NSS
 
             NX54 可优先使用原厂网页升级的 `factory-nx54.bin`；HW-B 和 NX54

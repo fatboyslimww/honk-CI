@@ -5,8 +5,8 @@
 # The board files, QSDK NSS patches and the 256 MB pbuf/overlay tuning come
 # from that project (pinned by Scripts/apply-pz-l8.sh).
 #
-# Deliberately minimal: NSS forwarding + WiFi + honk + homeproxy + zram +
-# luci-light. No DPD/eBPF, no smartdns/passwall/openclash, no Docker.
+# Deliberately minimal: NSS forwarding + WiFi + HomeProxy + luci-light.
+# No honk, DPD/eBPF, zram, smartdns/passwall/openclash or Docker.
 CONFIG_TARGET_qualcommax=y
 CONFIG_TARGET_qualcommax_ipq50xx=y
 CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_cmcc_pz-l8=y
@@ -40,20 +40,18 @@ CONFIG_NSS_DRV_WIFIOFFLOAD_ENABLE=y
 CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y
 CONFIG_PACKAGE_ipq-wifi-cmcc_pz-l8=y
 
-# --- honk / dae -------------------------------------------------------------
-# Stock upstream honk package + upstream core: this is the NSS path, not the
-# x86/RK p1 direct-unspec path.
-CONFIG_PACKAGE_honk=y
-CONFIG_PACKAGE_luci-app-honk=y
+# --- HomeProxy / sing-box ---------------------------------------------------
+# 256 MB board runs HomeProxy only; honk and its geodata/TC dependencies are
+# intentionally absent.
 CONFIG_PACKAGE_luci-app-homeproxy=y
 CONFIG_PACKAGE_sing-box=y
-CONFIG_PACKAGE_v2ray-geoip=y
-CONFIG_PACKAGE_v2ray-geosite=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 
-# --- compressed swap for the 256 MB board ----------------------------------
-CONFIG_PACKAGE_kmod-zram=y
-CONFIG_PACKAGE_zram-swap=y
+# --- NSS monitoring ---------------------------------------------------------
+# files/etc/init.d/nss-offload uses `ip link show` to confirm eth0 is UP before
+# clearing its boot flag. honk used to pull ip-full; keep it explicitly now that
+# honk is gone. ip-full does not pull kmod-sched-core.
+CONFIG_PACKAGE_ip-full=y
 
 # --- tiny LuCI -------------------------------------------------------------
 CONFIG_LUCI_LANG_zh_Hans=y
@@ -78,18 +76,6 @@ CONFIG_PACKAGE_luci-app-smartdns=n
 CONFIG_PACKAGE_luci-app-upnp=n
 CONFIG_PACKAGE_luci-app-wol=n
 CONFIG_PACKAGE_smartdns=n
-
-# --- honk runtime requirements ---------------------------------------------
-CONFIG_PACKAGE_kmod-nft-queue=y
-CONFIG_PACKAGE_kmod-sched-core=y
-CONFIG_PACKAGE_kmod-sched-bpf=y
-CONFIG_PACKAGE_kmod-veth=y
-CONFIG_KERNEL_BPF_EVENTS=y
-CONFIG_KERNEL_CGROUP_BPF=y
-CONFIG_KERNEL_DEBUG_INFO=y
-CONFIG_KERNEL_DEBUG_INFO_BTF=y
-# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-CONFIG_KERNEL_XDP_SOCKETS=y
 
 # --- build -----------------------------------------------------------------
 # Keep the initramfs image: it is the U-Boot recovery payload.

@@ -11,10 +11,10 @@
 #
 #   * HW-B  = h3c_magic-rc3000-v1
 #   * NX54  = h3c_magic-nx54
-#   * honk + luci-app-honk (kenzok8 packages, stock NSS core)
+#   * honk + luci-app-honk (kenzok8 packages, stock NSS core; NX54 only)
 #   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
-#   * v2ray-geoip/geosite, with geoip reduced to CN/private to fit the slots
-#   * zram swap and the usual 256 MB safeguards
+#   * v2ray-geoip/geosite, with geoip reduced to CN/private (NX54 honk)
+#   * 256 MB safeguards (no zram; HW-B drops honk and unused USB/ext4 modules)
 #   * HomeProxy sing-box feature-probe cache (avoids first-page RPC timeout)
 #
 # H3C-Magic-NSS is pinned to Linux 6.18: the stmmac + QSDK 14.0 NSS dataplane
@@ -131,28 +131,79 @@ if find "$TREE/package/feeds" -maxdepth 2 -name v2ray-geodata -print -quit 2>/de
 	die "v2ray-geodata feed symlink is still installed; local CN/private package would be shadowed"
 fi
 
-say "== H3C Magic: installing rootfs overlay (zram + HomeProxy feature cache) =="
+say "== H3C Magic: installing rootfs overlay (HomeProxy feature cache) =="
 H3C_ROOTFS="$SRC_ROOT/device/h3c-magic/root"
 [ -d "$H3C_ROOTFS" ] || die "missing H3C rootfs overlay: $H3C_ROOTFS"
 mkdir -p "$TREE/files"
 cp -a "$H3C_ROOTFS/." "$TREE/files/"
-[ -f "$TREE/files/etc/uci-defaults/95-h3c-zram" ] ||
-	die "H3C zram uci-defaults script was not installed"
-[ -f "$TREE/files/etc/sysctl.d/31-h3c-zram.conf" ] ||
-	die "H3C zram sysctl file was not installed"
 [ -f "$TREE/files/etc/homeproxy/scripts/singbox_features.uc" ] ||
 	die "HomeProxy sing-box feature cache helper was not installed"
 [ -f "$TREE/files/etc/uci-defaults/luci-homeproxy-features" ] ||
 	die "HomeProxy feature-cache uci-defaults script was not installed"
-chmod 0755 "$TREE/files/etc/uci-defaults/95-h3c-zram"
 chmod 0755 "$TREE/files/etc/uci-defaults/luci-homeproxy-features"
-say "zram: HW-B 128 MiB / NX54 256 MiB, lzo; HomeProxy feature probe cached at boot"
+say "HomeProxy feature probe cached at boot; zram intentionally not installed"
+
+#=============================================================================
+# H3C HW-B (256 MB): remove honk and unused USB/ext4 kernel modules
+#=============================================================================
+# ipq5018.dtsi keeps usb@8af8800 disabled and neither H3C board has a USB
+# port, yet the qualcommax target pulls kmod-usb3/dwc3 into every image and
+# /etc/modules.d autoloads xhci-hcd and dwc3. HW-B is the 256 MB variant, so
+# remove the USB host stack and the auto-loaded ext4 stack (rootfs/overlay are
+# squashfs/UBIFS) from its per-device rootfs. It also removes honk plus its
+# exclusive geo/TC/NFQUEUE packages; NX54 remains the only honk target.
+H3C_IMAGE_MK="$TREE/target/linux/qualcommax/image/ipq50xx.mk"
+[ -f "$H3C_IMAGE_MK" ] || die "missing H3C image makefile: $H3C_IMAGE_MK"
+python3 - "$H3C_IMAGE_MK" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+marker = "# HW-B (256 MB): HomeProxy only; honk and its exclusive packages are"
+if marker in text and "-honk -luci-app-honk" in text:
+    print("H3C image: HW-B honk/USB/ext4 pruning already present")
+    raise SystemExit(0)
+
+old = (
+    "\tDEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \\\n"
+    "\t\tipq-wifi-h3c_magic-rc3000-v1 \\\n"
+    "\t\tkmod-dsa-rtl8365mb\n"
+    "endef\n"
+    "TARGET_DEVICES += h3c_magic-rc3000-v1\n"
+)
+new = (
+    "\t# HW-B (256 MB): HomeProxy only; honk and its exclusive packages are\n"
+    "\t# removed, as are the unused USB host and ext4 stacks (no USB port;\n"
+    "\t# rootfs/overlay are squashfs/UBIFS).\n"
+    "\tDEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \\\n"
+    "\t\tipq-wifi-h3c_magic-rc3000-v1 \\\n"
+    "\t\tkmod-dsa-rtl8365mb \\\n"
+    "\t\t-honk -luci-app-honk -v2ray-geoip -v2ray-geosite \\\n"
+    "\t\t-coreutils -coreutils-stat -curl -libcurl4 \\\n"
+    "\t\t-sqlite3-cli -libsqlite3-0 -ucode-mod-socket \\\n"
+    "\t\t-kmod-nft-queue -kmod-nfnetlink-queue \\\n"
+    "\t\t-kmod-sched-core -kmod-sched-bpf -kmod-veth \\\n"
+    "\t\t-kmod-usb3 -kmod-usb-dwc3 -kmod-usb-dwc3-qcom \\\n"
+    "\t\t-kmod-usb-xhci-hcd -kmod-usb-roles -kmod-usb-core -kmod-usb-common \\\n"
+    "\t\t-kmod-fs-ext4\n"
+    "endef\n"
+    "TARGET_DEVICES += h3c_magic-rc3000-v1\n"
+)
+if old not in text:
+    raise SystemExit("H3C image: h3c_magic-rc3000-v1 DEVICE_PACKAGES anchor not found")
+
+text = text.replace(old, new, 1)
+open(path, "w", encoding="utf-8").write(text)
+print("H3C image: HW-B honk, USB host stack and ext4 modules excluded")
+PY
+say "HW-B: removed honk/luci-app-honk + honk-only kmods; excluded USB/ext4 kmods"
 
 # The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
-# current v2fly release). The HW-B rootfs slot is 40 MiB and the image also
-# has to carry honk-core; keep only the CN/private subset, which is what the
-# shipped honk rules use. The package still installs it as /usr/share/v2ray/
-# geoip.dat, so honk's `geoip: cn` lookup is unchanged.
+# current v2fly release). NX54 (45.25 MiB rootfs slot) also carries honk-core;
+# keep only the CN/private subset, which is what the shipped honk rules use.
+# The package still installs it as /usr/share/v2ray/geoip.dat, so honk's
+# `geoip: cn` lookup is unchanged. HW-B removes v2ray-geodata entirely.
 GEO_MAKEFILE="$TREE/package/v2ray-geodata/Makefile"
 [ -f "$GEO_MAKEFILE" ] || die "v2ray-geodata Makefile missing"
 python3 - "$GEO_MAKEFILE" <<'PY'
@@ -197,7 +248,7 @@ open(path, "w", encoding="utf-8").write(text[:start] + block + text[end:])
 PY
 
 #=============================================================================
-# Honk low-memory defaults for the 256 MB HW-B board
+# Honk low-memory defaults for small boards
 #=============================================================================
 # The descriptor-derived honk budget grows with RLIMIT_NOFILE.  With 65535
 # descriptors honk budgets ~2700 active TCP flows, a 2048-entry connection
@@ -205,6 +256,8 @@ PY
 # hold alongside the NSS/Wi-Fi stack.  Cap HW-B at 8192 and use one Tokio
 # worker heap; NX54 (512 MB) keeps the upstream values.  The live UCI option
 # honk.main.worker_threads can override the worker count when needed.
+# HW-B no longer ships honk; this guard only applies if honk is installed
+# manually on a 256 MB board. NX54 is the honk target in this build.
 HONK_INIT="$TREE/package/honk/files/honk.init"
 [ -f "$HONK_INIT" ] || die "honk init script missing"
 python3 - "$HONK_INIT" <<'PY'
@@ -267,15 +320,15 @@ old_limits = (
     "\tprocd_set_param limits nofile=\"65535 65535\"\n"
 )
 new_limits = (
-    "\t# Control-plane budgets derive from nofile. HW-B is capped at 8192 above;\n"
-    "\t# NX54 keeps the upstream 65535 budget.\n"
+    "\t# Control-plane budgets derive from nofile. Small boards (<384 MB) are\n"
+    "\t# capped at 8192 above; NX54 keeps the upstream 65535 budget.\n"
     "\tprocd_set_param limits nofile=\"$honk_nofile $honk_nofile\"\n"
 )
 if old_limits not in text:
     raise SystemExit("honk init: nofile limits anchor not found")
 text = text.replace(old_limits, new_limits, 1)
 open(path, "w", encoding="utf-8").write(text)
-print("honk init: HW-B nofile=8192/TOKIO_WORKER_THREADS=1, NX54 keeps 65535")
+print("honk init: small-board guard nofile=8192/TOKIO_WORKER_THREADS=1, NX54 keeps 65535")
 PY
 
 HONK_CONFIG_DAE="$TREE/package/honk/files/config.dae"
@@ -303,7 +356,7 @@ text = text.replace(anchor, addition, 1)
 open(path, "w", encoding="utf-8").write(text)
 print("honk config: preconnect=0, udp_warm=0, max_concurrent_dials=32")
 PY
-say "honk: HW-B low-memory limits (nofile 8192, 1 worker), preconnect=0, dials=32"
+say "honk: NX54 preconnect=0, dials=32; dynamic 256 MB guard kept (nofile 8192, 1 worker)"
 
 #=============================================================================
 # Ignore image size limits: keep oversized images, only warn in the log.
@@ -751,8 +804,10 @@ homeproxy_ucode ucode-mod-math explicitly selected for generate_client.uc
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed symlink removed)
-honk_lowmem    HW-B nofile=8192, TOKIO_WORKER_THREADS=1, preconnect=0, max_concurrent_dials=32
-zram           kernel zram + zram-swap (128 MiB HW-B / 256 MiB NX54, lzo)
+honk_lowmem    NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
+zram           removed (not installed)
+hw_b_plugins   honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed
+hw_b_modules    USB host stack (xhci-hcd/dwc3) + ext4 kernel modules excluded
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF
 

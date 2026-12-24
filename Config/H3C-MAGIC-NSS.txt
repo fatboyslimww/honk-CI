@@ -3,7 +3,7 @@
 # The board support, DTS, NSS stack and flash layout come from
 # FlyFish-go/H3C-Magic-NSS at the pinned commit used by
 # Scripts/apply-h3c-magic.sh. This fragment only selects the two devices we
-# build and adds this repository's honk + zram package set.
+# build and adds this repository's honk + HomeProxy + geo data package set.
 #
 # H3C-Magic-NSS is the one target that intentionally keeps Linux 6.18: its
 # stmmac + QSDK 14.0 NSS dataplane and H3C FIT/web-upgrade builders are tied
@@ -57,10 +57,11 @@ CONFIG_PACKAGE_uhttpd-mod-ubus=y
 CONFIG_PACKAGE_libustream-mbedtls=y
 CONFIG_PACKAGE_px5g-mbedtls=y
 
-# Honk + HomeProxy are both installed; enable only one transparent-proxy
-# frontend at a time. Scripts/apply-h3c-magic.sh patches v2ray-geoip to the
-# much smaller geoip-only-cn-private.dat: the H3C rootfs slots are 40 MiB
-# (HW-B) and 45.25 MiB (NX54), and the full global geoip.dat is 23 MiB alone.
+# NX54 ships honk + HomeProxy (enable only one at a time). The 256 MB HW-B
+# device profile removes honk, luci-app-honk, v2ray-geodata and the honk-only
+# nft-queue/sched-core/sched-bpf/veth modules, leaving HomeProxy + sing-box only.
+# Scripts/apply-h3c-magic.sh patches v2ray-geoip to the much smaller
+# geoip-only-cn-private.dat for NX54: the full global geoip.dat is 23 MiB.
 CONFIG_PACKAGE_honk=y
 CONFIG_PACKAGE_luci-app-honk=y
 CONFIG_PACKAGE_luci-app-homeproxy=y
@@ -72,7 +73,7 @@ CONFIG_PACKAGE_v2ray-geoip=y
 CONFIG_PACKAGE_v2ray-geosite=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 
-# Honk runtime: TC/eBPF, NFQUEUE cleanup, veth, BTF.
+# Honk runtime (NX54 only; HW-B strips the honk-only entries below).
 CONFIG_PACKAGE_kmod-nft-queue=y
 CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_kmod-sched-bpf=y
@@ -84,10 +85,8 @@ CONFIG_KERNEL_DEBUG_INFO_BTF=y
 # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 CONFIG_KERNEL_XDP_SOCKETS=y
 
-# 256 MB safety net (zram sizes are configured by device/h3c-magic/root) and
-# TUN for Tailscale/OpenVPN-style use.
-CONFIG_PACKAGE_kmod-zram=y
-CONFIG_PACKAGE_zram-swap=y
+# TUN for Tailscale/OpenVPN-style use. zram is intentionally not installed;
+# the 256 MB HW-B uses unused-module pruning instead.
 CONFIG_PACKAGE_kmod-tun=y
 
 # Small diagnostics used by the board support and bug reports.

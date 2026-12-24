@@ -53,10 +53,9 @@ for sym in \
 	CONFIG_PACKAGE_v2ray-geosite=y \
 	CONFIG_PACKAGE_kmod-nft-tproxy=y \
 	CONFIG_PACKAGE_kmod-nft-queue=y \
+	CONFIG_PACKAGE_kmod-sched-core=y \
 	CONFIG_PACKAGE_kmod-sched-bpf=y \
 	CONFIG_PACKAGE_kmod-veth=y \
-	CONFIG_PACKAGE_kmod-zram=y \
-	CONFIG_PACKAGE_zram-swap=y \
 	CONFIG_PACKAGE_uhttpd=y \
 	CONFIG_PACKAGE_uhttpd-mod-ubus=y \
 	CONFIG_PACKAGE_libustream-mbedtls=y \
@@ -79,6 +78,13 @@ for sym in \
 	forbid "$sym"
 done
 
+for pkg in kmod-zram zram-swap; do
+	if grep -Eq "^CONFIG_PACKAGE_${pkg}=[ym]$" "$CFG"; then
+		echo "!! verify-h3c-magic-config: forbidden package $pkg" >&2
+		fail=1
+	fi
+done
+
 for dev in h3c_magic-rc3000-v2 h3c_magic-rc3000-v3 h3c_magic-nx30; do
 	if grep -qxF "CONFIG_TARGET_DEVICE_qualcommax_ipq50xx_DEVICE_${dev}=y" "$CFG"; then
 		echo "!! verify-h3c-magic-config: unexpected device ${dev} selected" >&2
@@ -91,4 +97,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 
-echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, honk + homeproxy + zram OK"
+echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, honk + homeproxy, no zram OK"

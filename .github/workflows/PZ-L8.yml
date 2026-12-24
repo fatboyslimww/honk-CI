@@ -6,7 +6,8 @@
 # from mufeng05/openwrt-cmcc-pz-l8-nss, layered onto ImmortalWrt stable
 # v25.12.2 (Linux 6.12). Scripts/apply-pz-l8.sh applies that project's board
 # patch and QSDK 14.0 NSS feed, fixes the two board-file anchors that differ on
-# ImmortalWrt, then adds this repository's minimal honk/HomeProxy/zram config.
+# ImmortalWrt, then adds this repository's minimal HomeProxy config and
+# 256 MB module pruning (no honk/zram; no unused USB/automount/fs stack).
 #
 # The image keeps the NSS/ECM forwarding path and does NOT include the
 # X86/ROCKCHIP eBPF/DPD dataplane.
@@ -90,7 +91,29 @@ jobs:
           bash Scripts/apply-pz-l8.sh "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
           echo "== resolved target =="
-          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-homeproxy|sing-box|zram-swap|kmod-zram|uhttpd|px5g-mbedtls|kmod-qca-nss-drv|kmod-qca-nss-ecm|nss-firmware-ipq50xx)=' .config
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_PACKAGE_(luci-app-homeproxy|sing-box|uhttpd|px5g-mbedtls|ip-full|kmod-qca-nss-drv|kmod-qca-nss-ecm|nss-firmware-ipq50xx)=' .config
+          ! grep -Eq '^CONFIG_PACKAGE_(honk|luci-app-honk|v2ray-geoip|v2ray-geosite|kmod-nft-queue|kmod-sched-core|kmod-sched-bpf|kmod-veth)=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_(coreutils-stat|sqlite3-cli|ucode-mod-socket|kmod-nfnetlink-queue)=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-zram=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_zram-swap=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_automount=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb3=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-dwc3=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-dwc3-qcom=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-xhci-hcd=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-roles=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-core=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-common=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-storage=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-storage-extras=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-usb-storage-uas=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-fs-ext4=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-fs-exfat=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-fs-vfat=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_kmod-fs-ntfs3=[ym]$' .config
+          ! grep -Eq '^CONFIG_PACKAGE_ntfs3-mount=[ym]$' .config
+          grep -Fq -- '-kmod-usb3' target/linux/qualcommax/image/ipq50xx.mk
+          grep -Fq -- '-automount' target/linux/qualcommax/image/ipq50xx.mk
 
       - name: Download sources
         if: ${{ !inputs.TEST }}
@@ -149,6 +172,36 @@ jobs:
           OPENWRT_COMMIT=$(git rev-parse HEAD)
           KVER=$(grep -h -oE '^kernel - [0-9][^ ]*' "$FIRMWARE"/*.manifest 2>/dev/null |
             head -1 | awk '{print $3}')
+          ! grep -q '^honk - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^luci-app-honk - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^v2ray-geoip - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^v2ray-geosite - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-nft-queue - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-nfnetlink-queue - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-sched-core - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-sched-bpf - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-veth - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^coreutils-stat - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^sqlite3-cli - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^ucode-mod-socket - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^automount - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb3 - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-dwc3 - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-dwc3-qcom - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-xhci-hcd - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-roles - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-core - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-common - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-storage - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-storage-extras - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-usb-storage-uas - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-fs-ext4 - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-fs-exfat - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-fs-vfat - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-fs-ntfs3 - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^ntfs3-mount - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^kmod-zram - ' "$FIRMWARE"/*.manifest
+          ! grep -q '^zram-swap - ' "$FIRMWARE"/*.manifest
           cat > "$FIRMWARE/provenance-PZ-L8.txt" <<EOF
           config          PZ-L8
           source          immortalwrt/immortalwrt
@@ -156,14 +209,14 @@ jobs:
           commit          ${OPENWRT_COMMIT}
           pz_l8_ref       mufeng05/openwrt-cmcc-pz-l8-nss
           pz_l8_commit    ${PZ_L8_REF_COMMIT:-unknown}
-          honk_commit     ${HONK_COMMIT:-unknown}
           homeproxy_commit ${HOMEPROXY_COMMIT:-unknown}
-          geo_commit      ${V2RAY_GEODATA_COMMIT:-unknown}
           target          qualcommax/ipq50xx
           kernel          ${KVER:-unknown}
           datapath        qca-nss-drv + qca-nss-ecm
-          proxy           honk (stock upstream core)
-          swap            zram-swap, 64 MiB, lzo
+          proxy           HomeProxy + sing-box (honk removed)
+          zram            removed (not installed)
+          plugin_prune    honk + luci-app-honk + v2ray-geodata + honk-only coreutils-stat/sqlite3-cli/ucode-mod-socket/nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth excluded
+          memory_prune    automount + USB host/storage + ext4/vfat/exfat/ntfs3 kmods excluded
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
           install -m 0644 "$GITHUB_WORKSPACE/Config/PZ-L8.txt" "$FIRMWARE/Config-PZ-L8.txt"
@@ -225,10 +278,9 @@ jobs:
 
             源码：immortalwrt/immortalwrt `${{ env.OPENWRT_REF }}`（Linux 6.12）
             板级与 NSS 支持：`mufeng05/openwrt-cmcc-pz-l8-nss` @ `${{ env.PZ_L8_REF_COMMIT }}`
-            代理：honk（上游 stock core，aarch64）+ luci-app-honk；
-                  HomeProxy + sing-box（honk/HomeProxy 二选一启用）
+            代理：HomeProxy + sing-box（已移除 honk / luci-app-honk）
             转发：Qualcomm NSS / ECM（硬件卸载）
-            内存：256 MB 板级 pbuf 调优 + 64 MiB zram 压缩 swap
+            内存：256 MB 板级 pbuf 调优；不安装 honk/zram；移除闲置 USB/automount/ext4 等内核模块
 
             登录地址：${{ env.WRT_IP }}
             登录密码：无

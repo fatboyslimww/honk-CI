@@ -13,10 +13,8 @@
 #
 # On top of it this script adds what this repository needs:
 #
-#   * honk + luci-app-honk (upstream kenzok8 packages, stock NSS core)
 #   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
-#   * v2ray-geoip / v2ray-geosite, honk's geo data dependencies
-#   * a small zram swap default for the 256 MB board
+#   * 256 MB pruning (no honk, zram, unused USB/automount/fs stack)
 #   * Config/PZ-L8.txt, instead of the reference project's larger package set
 #
 # Usage:
@@ -45,12 +43,8 @@ PZ_REF_REPO=https://github.com/mufeng05/openwrt-cmcc-pz-l8-nss.git
 PZ_REF_COMMIT=788ef90a59c9e1009507ba2d577738b71f9a1951
 OPENWRT_EXPECTED_TAG=v25.12.2
 OPENWRT_EXPECTED_COMMIT=4fc16f2985a358bd43bb522e43f05395fcbd6ed5
-HONK_REPO=https://github.com/kenzok8/openwrt-honk.git
-HONK_COMMIT=2bfaed128096695dab1b4cb8bd2f700e0e9912e8
 HOMEPROXY_REPO=https://github.com/immortalwrt/homeproxy.git
 HOMEPROXY_COMMIT=fadaa676104f59ff6ace480a780a258d846d0aec
-WALL_REPO=https://github.com/kenzok8/wall.git
-WALL_COMMIT=6826d40fbd3c9cc42ec59143dc8261a748033ffe
 
 die() {
 	echo "!! apply-pz-l8: $*" >&2
@@ -96,9 +90,7 @@ fetch_pinned() {
 
 say "== PZ-L8: fetching pinned reference trees =="
 fetch_pinned "$PZ_REF_REPO" "$PZ_REF_COMMIT" "$REF_DIR" "mufeng05/openwrt-cmcc-pz-l8-nss"
-fetch_pinned "$HONK_REPO" "$HONK_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-honk" "kenzok8/openwrt-honk"
 fetch_pinned "$HOMEPROXY_REPO" "$HOMEPROXY_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-homeproxy" "immortalwrt/homeproxy"
-fetch_pinned "$WALL_REPO" "$WALL_COMMIT" "$GITHUB_WORKSPACE/.pz-l8-wall" "kenzok8/wall"
 
 say "== PZ-L8: applying the reference NSS board patch (ImmortalWrt v25.12.2) =="
 mkdir -p "$GITHUB_WORKSPACE/build-reports"
@@ -208,6 +200,68 @@ say "reference patch applied and ImmortalWrt board anchors fixed"
 say "== PZ-L8: copying reference tree files and NSS feed =="
 cp -a "$REF_DIR/openwrt/tree/." "$TREE/"
 
+# PZ-L8 is a 256 MB board without USB: ipq5018.dtsi keeps usb@8af8800
+# disabled. Drop the target-default USB host stack and automount; automount
+# also pulls USB storage and ext4/exfat/vfat/ntfs3 kernel modules that this
+# NAND/UBI router does not use.
+PZ_IMAGE_MK="$TREE/target/linux/qualcommax/image/ipq50xx.mk"
+[ -f "$PZ_IMAGE_MK" ] || die "missing PZ-L8 image makefile: $PZ_IMAGE_MK"
+python3 - "$PZ_IMAGE_MK" <<'PY'
+import sys
+
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+marker = "# 256 MB board without USB: ipq5018.dtsi keeps usb@8af8800 disabled"
+if marker in text and "-automount" in text:
+    print("PZ-L8 image: USB/automount/fs pruning already present")
+    raise SystemExit(0)
+
+old = """define Device/cmcc_pz-l8
+\t$(call Device/FitImageLzma)
+\t$(call Device/UbiFit)
+\tDEVICE_VENDOR := CMCC
+\tDEVICE_MODEL := PZ-L8
+\tDEVICE_DTS_CONFIG := config@mp02.1
+\tSOC := ipq5018
+\tBLOCKSIZE := 128k
+\tPAGESIZE := 2048
+\tIMAGE_SIZE := 59392k
+\tNAND_SIZE := 128m
+endef
+TARGET_DEVICES += cmcc_pz-l8
+"""
+new = """define Device/cmcc_pz-l8
+\t$(call Device/FitImageLzma)
+\t$(call Device/UbiFit)
+\tDEVICE_VENDOR := CMCC
+\tDEVICE_MODEL := PZ-L8
+\tDEVICE_DTS_CONFIG := config@mp02.1
+\tSOC := ipq5018
+\tBLOCKSIZE := 128k
+\tPAGESIZE := 2048
+\tIMAGE_SIZE := 59392k
+\tNAND_SIZE := 128m
+\t# 256 MB board without USB: ipq5018.dtsi keeps usb@8af8800 disabled.
+\t# Drop the USB host/storage stack and automount (which also pulls the
+\t# ext4/exfat/vfat/ntfs3 modules) to save RAM and flash.
+\tDEVICE_PACKAGES := -automount \\
+\t\t-kmod-usb3 -kmod-usb-dwc3 -kmod-usb-dwc3-qcom \\
+\t\t-kmod-usb-xhci-hcd -kmod-usb-roles -kmod-usb-core -kmod-usb-common \\
+\t\t-kmod-usb-storage -kmod-usb-storage-extras -kmod-usb-storage-uas \\
+\t\t-kmod-fs-ext4 -kmod-fs-exfat -kmod-fs-vfat -kmod-fs-ntfs3
+endef
+TARGET_DEVICES += cmcc_pz-l8
+"""
+if old not in text:
+    raise SystemExit("PZ-L8 image: cmcc_pz-l8 DEVICE_PACKAGES anchor not found")
+
+text = text.replace(old, new, 1)
+open(path, "w", encoding="utf-8").write(text)
+print("PZ-L8 image: USB host/storage, automount and fs modules excluded")
+PY
+say "PZ-L8: removed automount and unused USB/ext4/vfat/exfat/ntfs3 kmods"
+
 # Rebase the one reference kernel patch whose context changed in Linux
 # 6.12.103 (the bridge helper prototype lost its const qualifier).
 P960="$TREE/target/linux/qualcommax/patches-6.12/0960-qca-nss-ecm-support-CORE.patch"
@@ -244,10 +298,9 @@ if [ -d "$REF_DIR/openwrt/feeds" ]; then
 	cp -a "$REF_DIR/openwrt/feeds/." "$TREE/feeds/"
 fi
 
-say "== PZ-L8: installing the reference and repository rootfs overlays =="
+say "== PZ-L8: installing the reference rootfs overlay =="
 install -d "$TREE/files"
 cp -a "$REF_DIR/files/." "$TREE/files/"
-cp -a "$SRC_ROOT/device/pz-l8/root/." "$TREE/files/"
 find "$TREE/files/etc/uci-defaults" -type f -exec chmod 0755 {} + 2>/dev/null || true
 find "$TREE/files/etc/init.d" -type f -exec chmod 0755 {} + 2>/dev/null || true
 find "$TREE/files/usr/libexec/rpcd" -type f -exec chmod 0755 {} + 2>/dev/null || true
@@ -277,14 +330,10 @@ if [ -f "$WIFI_UCI" ]; then
 		"$WIFI_UCI"
 fi
 
-say "== PZ-L8: installing honk, HomeProxy and geo data packages =="
-install -d "$TREE/package/honk" "$TREE/package/luci-app-honk" \
-	"$TREE/package/v2ray-geodata" "$TREE/package/homeproxy"
-cp -a "$GITHUB_WORKSPACE/.pz-l8-honk/honk/." "$TREE/package/honk/"
-cp -a "$GITHUB_WORKSPACE/.pz-l8-honk/luci-app-honk/." "$TREE/package/luci-app-honk/"
+say "== PZ-L8: installing HomeProxy package =="
+install -d "$TREE/package/homeproxy"
 find "$GITHUB_WORKSPACE/.pz-l8-homeproxy" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
-cp -a "$GITHUB_WORKSPACE/.pz-l8-wall/v2ray-geodata/." "$TREE/package/v2ray-geodata/"
 
 #=============================================================================
 # Ignore image size limits: keep oversized images, only warn in the log.
@@ -361,12 +410,10 @@ firmware_tag   v25.12.2
 firmware_commit $OPENWRT_HEAD
 pz_l8_ref      mufeng05/openwrt-cmcc-pz-l8-nss
 pz_l8_commit   $PZ_REF_COMMIT
-honk           kenzok8/openwrt-honk
-honk_commit    $HONK_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
-v2ray_geodata  kenzok8/wall
-geo_commit     $WALL_COMMIT
+proxy          HomeProxy + sing-box (honk removed)
+memory_prune   honk/v2ray-geodata/zram/USB/automount/fs modules excluded
 nss_driver     QSDK 14.0 (2026-04-10, d7ef98b1)
 nss_firmware   12.5 Release 210
 EOF
@@ -374,9 +421,7 @@ EOF
 if [ -n "${GITHUB_ENV:-}" ]; then
 	{
 		echo "PZ_L8_REF_COMMIT=$PZ_REF_COMMIT"
-		echo "HONK_COMMIT=$HONK_COMMIT"
 		echo "HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
-		echo "V2RAY_GEODATA_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi
 

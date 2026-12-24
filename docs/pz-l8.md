@@ -29,8 +29,8 @@ patch to the `v25.12.2` tree, updates the two board-file anchors that differ
 between OpenWrt v25.12.5 and ImmortalWrt v25.12.2 (`02_network` and
 `11-ath11k-caldata`), rebases the `0960` NSS kernel patch to Linux 6.12.103,
 copies the reference `openwrt/tree` + QSDK feed + rootfs overlay, and then
-installs this repository's minimal honk/HomeProxy/zram config. We do not carry
-a fork of either tree.
+installs this repository's minimal HomeProxy config and prunes unused
+USB/automount/filesystem modules. We do not carry a fork of either tree.
 
 ## Package set
 
@@ -40,24 +40,28 @@ The image is intentionally small:
 |---|---|
 | forwarding | `kmod-qca-nss-drv`, `kmod-qca-nss-dp`, `kmod-qca-nss-ecm`, `kmod-qca-ssdk`, `nss-firmware-ipq50xx` |
 | WiFi | `ath11k-firmware-ipq5018-qcn6122`, `ipq-wifi-cmcc_pz-l8` |
-| proxy | `honk`, `luci-app-honk`, `luci-app-homeproxy` + `sing-box`, `v2ray-geoip`, `v2ray-geosite` |
+| proxy | `luci-app-homeproxy` + `sing-box` (honk, luci-app-honk, v2ray-geodata removed) |
 | UI | `luci-light` + Bootstrap; no package-manager, Docker or UPnP |
-| memory | `kmod-zram` + `zram-swap`, 64 MiB lzo swap |
+| monitoring | `ip-full` for `nss-offload`'s `ip link show eth0` UP check |
+| memory | no zram; `automount`, USB host/storage and ext4/vfat/exfat/ntfs3 modules pruned for the 256 MB/no-USB board |
 
 There is no `dpd-fastpath`, `einat-ebpf`, `dpdfwd` or `router-*` package in this
 image. Those belong to the X86/ROCKCHIP eBPF dataplane. On PZ-L8 the forwarding
-plane is ECM → NSS and honk uses its stock upstream core. HomeProxy is installed
-as the sing-box frontend; enable only one transparent-proxy frontend at a time.
-The single 256 MB board carries both frontends, so watch the image size if
-additional packages are enabled.
+plane is ECM → NSS. HomeProxy + sing-box is the only proxy frontend; honk and
+its exclusive TC/NFQUEUE/geodata packages were removed for this 256 MB board,
+so watch the image size if additional packages are enabled.
 
 ## 256 MB memory handling
 
 - The board integration reserves the NSS/WiFi memory and uses the pbuf tuning
   from the reference project (`/etc/sysctl.d/30-pzl8-min-free.conf` plus the
   `nss-offload` init script).
-- `device/pz-l8/root/etc/uci-defaults/95-pz-l8-zram` enables a 64 MiB zram
-  device with lzo. It is a safety net against OOM, not a substitute for RAM.
+- zram is intentionally not installed. `ipq5018.dtsi` keeps `usb@8af8800`
+  disabled, so `Scripts/apply-pz-l8.sh` patches the `cmcc_pz-l8` device profile
+  to drop target-default `automount` (which pulls USB storage and filesystem
+  modules) and the USB host stack. This saves both kernel memory and flash.
+- honk + luci-app-honk (and their v2ray-geodata / honk-only kernel dependencies)
+  are not installed; HomeProxy + sing-box is the only proxy stack.
 - The package set drops all unrelated daemons and proxy frontends.
 
 ## Flashing

@@ -32,10 +32,10 @@ The repository therefore follows the PZ-L8 model:
 ```
 FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
   + Config/H3C-MAGIC-NSS.txt
-  + honk / luci-app-honk
-  + luci-app-homeproxy + sing-box
-  + v2ray-geoip / v2ray-geosite (geoip reduced to CN/private)
-  + zram-swap
+  + NX54: honk / luci-app-honk + HomeProxy + sing-box
+  + HW-B: HomeProxy + sing-box (honk, v2ray-geodata and honk-only kmods removed)
+  + v2ray-geoip / v2ray-geosite for NX54 (geoip reduced to CN/private)
+  + 256 MB module pruning (no zram; no unused USB/ext4 stacks)
 ```
 
 `Scripts/apply-h3c-magic.sh` verifies the source commit, installs the packages,
@@ -51,14 +51,21 @@ copy of the H3C tree in this repository.
   high-retry Wi-Fi clients.
 - `h3c-magic-defaults`, Chinese LuCI, Aurora, `luci-app-nss` and
   `luci-app-h3c-ports` come from the pinned H3C tree.
-- `honk` + `luci-app-honk` come from `kenzok8/openwrt-honk`.
+- `honk` + `luci-app-honk` come from `kenzok8/openwrt-honk` and are installed
+  for NX54 only. The 256 MB HW-B device profile removes `honk`,
+  `luci-app-honk`, `v2ray-geoip`, `v2ray-geosite` and the honk-only
+  `kmod-nft-queue` / `kmod-sched-core` / `kmod-sched-bpf` / `kmod-veth`
+  packages, along with their honk-only userspace dependencies (`curl`,
+  `sqlite3`, `coreutils-stat`, `ucode-mod-socket`) and auto-loaded
+  `kmod-nfnetlink-queue`, so HW-B carries HomeProxy + sing-box only.
 - `luci-app-homeproxy` comes from `immortalwrt/homeproxy`; its runtime
-  `sing-box` package comes from the H3C tree's normal packages feed. Both honk
-  and HomeProxy are installed, but only one transparent-proxy frontend should
-  be enabled at a time. HomeProxy's `singbox_get_features` RPC is patched to
-  cache only the sing-box version/build tags (keyed by the executable
-  identity), while keeping the kernel-module checks live. A first-boot
-  uci-defaults script primes the cache, so opening the HomeProxy page does not
+  `sing-box` package comes from the H3C tree's normal packages feed. NX54 has
+  both honk and HomeProxy, but only one transparent-proxy frontend should be
+  enabled there; HW-B only has HomeProxy. HomeProxy's
+  `singbox_get_features` RPC is patched to cache only the sing-box
+  version/build tags (keyed by the executable identity), while keeping the
+  kernel-module checks live. A first-boot uci-defaults script primes the
+  cache, so opening the HomeProxy page does not
   execute the ~54 MiB `sing-box` binary inside a 20 s LuCI RPC batch. The
   client view also passes the `network.Hosts` instance directly to
   `fwtool.addIPOption()` / `addMACOption()`, matching the
@@ -85,18 +92,24 @@ copy of the H3C tree in this repository.
   entries precedence over `package/<name>`; the build script therefore removes
   those symlinks before installing the pinned package and the workflow asserts
   that the full `geoip.dat` is neither downloaded nor present in `build_dir`.
-- Honk memory hardening on the 256 MB HW-B: the packaged init script is patched
-  to lower `RLIMIT_NOFILE` to 8192 (the descriptor-derived control-plane budget
-  then allows roughly 330 active TCP flows, 992 pooled connections and 368 UDP
-  endpoints, with elastic borrowing) and to set `TOKIO_WORKER_THREADS=1` so
-  there is only one worker allocator heap. The shipped `config.dae` disables
-  the startup preconnect burst (`preconnect_node_count: 0`,
-  `udp_warm_node_count: 0`) and caps `max_concurrent_dials` at 32. NX54 (512 MB)
-  keeps the upstream 65535 descriptor limit and default worker count. The UCI
-  option `honk.main.worker_threads` can override the worker count.
-- `zram-swap` (lzo) is enabled through `device/h3c-magic/root/`: 128 MiB on the
-  256 MB HW-B and 256 MiB on the 512 MB NX54, with `vm.swappiness=100` and
-  `vm.page-cluster=0`. It is an OOM safety net, not a substitute for RAM.
+- Honk memory hardening: the packaged init script retains the dynamic
+  small-board guard (`RLIMIT_NOFILE=8192`, one Tokio worker) if honk is
+  installed manually, while NX54 (512 MB) keeps the upstream 65535 descriptor
+  limit and default worker count. The shipped `config.dae` disables the startup
+  preconnect burst (`preconnect_node_count: 0`, `udp_warm_node_count: 0`) and
+  caps `max_concurrent_dials` at 32. The UCI option
+  `honk.main.worker_threads` can override the worker count. HW-B no longer
+  ships honk at all.
+- zram is intentionally not installed: it did not materially help the 256 MB
+  HomeProxy workload. Instead, the 256 MB HW-B device profile removes the
+  target-default USB host stack (`kmod-usb3`, `kmod-usb-dwc3`,
+  `kmod-usb-dwc3-qcom`, `kmod-usb-xhci-hcd`, `kmod-usb-roles`,
+  `kmod-usb-core`, `kmod-usb-common`) and the auto-loaded `kmod-fs-ext4`.
+  `ipq5018.dtsi` keeps `usb@8af8800` disabled and the rootfs/overlay are
+  squashfs/UBIFS, so these modules had no hardware or filesystem consumer.
+  Note that `usbcore` and `usb-common` are built into the kernel; this removes
+  the loadable xHCI/DWC3 modules and their auto-load hooks, not the built-in
+  USB core. NX54 (512 MB) keeps its default module set, including honk.
 - Web console: `uhttpd` listens on both HTTP(80) and HTTPS(443), with
   `redirect_https=0`. `px5g-mbedtls` + `libustream-mbedtls` generate the
   self-signed `/etc/uhttpd.crt` / `/etc/uhttpd.key` on first boot.
@@ -110,8 +123,9 @@ copy of the H3C tree in this repository.
 
 ## Honk OOM diagnostics
 
-Do not enable honk and HomeProxy/sing-box at the same time; `sing-box` is a
-~54 MiB Go binary and the H3C image only has enough RAM for one proxy core.
+On NX54 do not enable honk and HomeProxy/sing-box at the same time; `sing-box`
+is a ~54 MiB Go binary and the H3C image only has enough RAM for one proxy core.
+HW-B no longer ships honk, so HomeProxy is its only proxy frontend.
 The kenzok8 `honk-core` build uses the system allocator (the `jemalloc` Cargo
 feature is not enabled), which is the upstream choice for small devices where
 the RSS high-water mark matters more than throughput. `GOMEMLIMIT` has no

@@ -13,8 +13,9 @@ QSDK 14.0 板级/NSS 支持；`H3C-MAGIC-NSS` 则固定使用 Linux 6.18 的
 数据面本身（DPD、einat、honk p1 core）在 **[kwrum1/dpd-fw](https://github.com/kwrum1/dpd-fw)**
 编译发布，本仓库只下载产物。
 
-所有设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；
-两者不要同时启用透明代理，按需二选一。构建过程已忽略镜像大小限制，
+除 `PZ-L8` 与 `H3C-MAGIC-NSS` 的 256 MB HW-B（仅 **HomeProxy + sing-box**）
+外，其余设备镜像都带 **honk** 和 **HomeProxy（sing-box）** 两套代理前端；
+同时安装时不要同时启用透明代理，按需二选一。构建过程已忽略镜像大小限制，
 超限镜像会保留并发布。Web 控制台（uhttpd/LuCI）同时支持 HTTP(80) 与
 HTTPS(443)，首次启动自动生成自签证书。
 
@@ -25,8 +26,8 @@ HTTPS(443)，首次启动自动生成自签证书。
 | `EBPF-WRT-ALL` | `X86` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 专属 UI（`luci-app-ebpf`）、ACL/QoS/多 WAN 等插件 |
 | `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 内核 flowtable / PPE | 原版包、原版 honk |
 | `QCA-NSS` | 同上四个配置 | `immortalwrt/immortalwrt@v25.12.2` + NSS overlay | `qca-nss-drv` / ECM（QSDK 12.5）+ Wi-Fi NSS | 内核 6.12 补丁 + `qosmio/nss-packages` + mac80211/ath11k Wi-Fi NSS 卸载补丁；NSS 驱动与 Wi-Fi 卸载生效 |
-| `PZ-L8` | `PZ-L8` | `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` NSS | QSDK 14.0 NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；honk + HomeProxy + zram + luci-light |
-| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1` + NX54 `h3c_magic-nx54`；honk + HomeProxy + 精简 geo + zram（HW-B 128 MiB / NX54 256 MiB）；**目前仅手动触发** |
+| `PZ-L8` | `PZ-L8` | `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` NSS | QSDK 14.0 NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；HomeProxy + sing-box + luci-light，已移除 honk；无 zram，裁剪未使用 USB/automount/ext4 等模块 |
+| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1`（仅 HomeProxy，已移除 honk）+ NX54 `h3c_magic-nx54`（honk + HomeProxy + 精简 geo）；无 zram，HW-B 裁剪未使用 USB 与 ext4 模块；**目前仅手动触发** |
 | `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk |
 | `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
 | `ROCKCHIP` | `ROCKCHIP` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；Linux 6.12 + U-Boot 2025.10；含 NSY G68-PLUS |
@@ -41,19 +42,23 @@ ROCKCHIP 构建在上游 armv8 设备之外额外加入了 **NSY G68-PLUS**
 **PZ-L8** 是独立的 NSS 构建，不走 `WRT-CORE`：CMCC PZ-L8（IPQ5018 +
 QCA8337 + QCN6122）的板级、QSDK NSS 驱动和 256 MB pbuf 调优来自
 `mufeng05/openwrt-cmcc-pz-l8-nss`。工作流把 ImmortalWrt `v25.12.2` 与该
-项目的固定 commit 一起使用，并只保留 `honk` / `luci-app-honk` /
-`luci-app-homeproxy`、LuCI 轻量组件、`zram-swap` 和必要的 NSS/WiFi 包。
+项目的固定 commit 一起使用，并只保留 `luci-app-homeproxy` / `sing-box`、
+LuCI 轻量组件和必要的 NSS/WiFi 包；不安装 honk 和 zram，并移除无 USB 硬件
+对应的 USB 主机/存储、automount 与无关文件系统模块。
 具体取舍见 `docs/pz-l8.md`。
 
 **H3C-MAGIC-NSS** 也是独立构建，但数据面是上游 `stmmac` + IPQ5018 NSS
 （不是 QSDK 的 `qca-nss-dp`/`qca-ssdk`），所以不能塞进现有 QCA-NSS 矩阵。
 工作流固定 `FlyFish-go/H3C-Magic-NSS` 的 `h3c-magic` 提交，只选 HW-B
 （`h3c_magic-rc3000-v1`）和 NX54（`h3c_magic-nx54`），并由
-`Scripts/apply-h3c-magic.sh` 加入 honk、HomeProxy、CN/private 版 geoip 和 zram。
+`Scripts/apply-h3c-magic.sh` 为 NX54 加入 honk + HomeProxy + CN/private 版
+geoip；256 MB HW-B 移除 honk、luci-app-honk、v2ray-geodata 及 honk 独占的
+sched-core/TC/NFQUEUE/veth 模块，仅保留 HomeProxy，并裁剪未使用的 USB
+主机控制器和 ext4。
 该树按用户要求保留 **Linux 6.18**（`stmmac` + QSDK 14.0 NSS 数据面依赖它），
 并写入非 SNAPSHOT 的版本信息（ImmortalWrt 25.12.2 / `h3c-magic-nss-6.18`）。
 具体取舍见 `docs/h3c-magic-nss.md`。首次真机验证通过前，该工作流只保留
-`workflow_dispatch`，不接 `Auto-Clean`。镜像大小限制已忽略，双代理和
+`workflow_dispatch`，不接 `Auto-Clean`。镜像大小限制已忽略，代理与
 HTTP/HTTPS Web 控制台同时启用。
 
 IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：稳定版 `v25.12.2` 上
@@ -81,8 +86,7 @@ IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：稳定版 `v25.12.2` 上
 
 ```
 Config/              各型号的 defconfig 片段
-device/              非上游设备的板级文件（NSY G68-PLUS、QCA-NSS overlay）
-device/pz-l8/        PZ-L8 的 zram/运行期 overlay
+device/              非上游设备的板级/运行期文件（NSY G68-PLUS、QCA-NSS、H3C HomeProxy cache）
 ebpf/                数据面包（X86/ROCKCHIP 专用）：router-dataplane、einat-ebpf、LuCI
 patches/honk/        X86/RK 的 honk 包源码补丁（core 由 dpd-fw 构建）
 Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-qca-nss.sh /
