@@ -36,7 +36,7 @@ FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
   + HW-B: HomeProxy + sing-box (honk, v2ray-geodata and honk-only kmods removed)
   + v2ray-geoip / v2ray-geosite for NX54 (geoip reduced to CN/private)
   + 256 MB module pruning (no zram; no unused USB/ext4 stacks)
-  + ath11k 256M: WBM link-desc pool 8192 in 256 KiB DMA banks
+  + ath11k 256M: 32 KiB link-desc banks + 40 KiB NSS TX-desc chunks
 ```
 
 `Scripts/apply-h3c-magic.sh` verifies the source commit, installs the packages,
@@ -118,9 +118,19 @@ copy of the H3C tree in this repository.
   45 s after boot, when the DMA zone is fragmented into <=512 KiB blocks; the
   allocation then failed with `page allocation failure: order:9` and
   `ath11k b00a040.wifi: failed to init DP: -12`, intermittently leaving the
-  5 GHz SSID absent. `patches/h3c/ath11k-256m-link-desc.patch` caps the 256M
-  pool at 8192 descriptors and allocates it in 256 KiB banks (order 6),
-  saving 3 MiB per radio (6 MiB for both radios).
+  5 GHz SSID absent. After that pool is split, the next step in
+  `ath11k_nss_setup` allocates NSS TX descriptor memory in 240 KiB chunks
+  (order 6), which is still a costly high-order allocation and fails with
+  `memory allocation for tx desc of size 327760 failed` / `NSS SOC
+  Initialization Failed :-22` in the same fragmented state.
+  `patches/h3c/ath11k-256m-dma.patch` caps the WBM link-desc pool at 8192
+  descriptors, allocates it in 32 KiB (order-3) banks, and splits the NSS TX
+  descriptor pool into descriptor-aligned 40 KiB chunks. The 256M DP ring,
+  link-desc and NSS TX allocations also pass `__GFP_RETRY_MAYFAIL` so
+  reclaim/compaction can retry instead of giving up after one pass.
+  The link-desc reduction saves 3 MiB per radio (6 MiB for both radios); the
+  NSS chunks fit the message's 32 primary + 64 additional segment slots
+  (26 primary slots for a one-pool radio; 50 slots for a two-pool radio).
   `CONFIG_ATH11K_NSS_MEM_PROFILE_256M=y` also enables the tree's 256M NSS
   host-TX/CE allocation reductions; the runtime guard keeps NX54 (512 MB,
   1G profile) on the normal allocations.

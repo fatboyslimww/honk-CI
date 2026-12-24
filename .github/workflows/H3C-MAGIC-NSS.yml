@@ -121,9 +121,10 @@ jobs:
           grep -qx 'CONFIG_PACKAGE_ucode-mod-math=y' .config
           grep -qx 'CONFIG_ATH11K_NSS_SUPPORT=y' .config
           grep -qx 'CONFIG_ATH11K_NSS_MEM_PROFILE_256M=y' .config
-          test -f package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-link-desc.patch
-          grep -Fq 'DP_LINK_DESC_BANK_SIZE_256M' package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-link-desc.patch
-          grep -Fq 'DP_LINK_DESC_COUNT_256M' package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-link-desc.patch
+          test -f package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-dma.patch
+          grep -Fq 'DP_LINK_DESC_BANK_SIZE_256M' package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-dma.patch
+          grep -Fq 'DP_LINK_DESC_COUNT_256M' package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-dma.patch
+          grep -Fq 'max_alloc = 40 * 1024' package/kernel/mac80211/patches/nss-extra/ath11k/999-999-ath11k-256m-dma.patch
           grep -Fq '+ucode-mod-math' package/homeproxy/Makefile
           grep -Fq 'hosts = data[2];' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           ! grep -Fq 'data[2]?.hosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
@@ -199,7 +200,7 @@ jobs:
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
           homeproxy_ucode ucode-mod-math (generate_client.uc math import)
           geoip_dataset   geoip-only-cn-private
-          ath11k_256m     link-desc pool 8192 in 256 KiB DMA banks; NSS 256M alloc profile enabled
+          ath11k_256m     link-desc 32 KiB banks and NSS TX-desc 40 KiB chunks; NSS 256M alloc profile enabled
           honk_lowmem     NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
           zram            removed (not installed)
           hw_b_plugins    honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed
@@ -349,7 +350,7 @@ jobs:
             HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
             HomeProxy：显式安装 ucode-mod-math，修复 generate_client.uc 启动报错
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
-            Wi-Fi：ath11k 256M 配置将 WBM link 描述符池缩至 8192、按 256 KiB DMA banks 分配，避免 5 GHz QCN6122 启动时 order-9 分配失败
+            Wi-Fi：ath11k 256M 配置将 WBM link 描述符池缩至 8192 并改为 32 KiB banks，NSS TX 描述符改为 40 KiB chunks 并允许回收重试，避免 5 GHz QCN6122 启动时高阶连续内存分配失败
             honk：NX54 使用 preconnect 0 / dials 32；HW-B 移除 honk/luci-app-honk 及独占依赖（v2ray-geodata、TC/NFQUEUE/veth、curl/sqlite3/coreutils）
             内存：不安装 zram；HW-B 移除闲置 USB 主机控制器（xhci-hcd/dwc3）与 ext4 内核模块
             配置：H3C-MAGIC-NSS

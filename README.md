@@ -54,8 +54,9 @@ LuCI 轻量组件和必要的 NSS/WiFi 包；不安装 honk 和 zram，并移除
 `Scripts/apply-h3c-magic.sh` 为 NX54 加入 honk + HomeProxy + CN/private 版
 geoip；256 MB HW-B 移除 honk、luci-app-honk、v2ray-geodata 及 honk 独占的
 sched-core/TC/NFQUEUE/veth 模块，仅保留 HomeProxy，并裁剪未使用的 USB
-主机控制器和 ext4；同时启用 ath11k 256M NSS 分配配置并缩小 WBM link
-描述符 pool/bank，避免 QCN6122 5 GHz 启动时出现 order-9 DMA 分配失败。
+主机控制器和 ext4；同时启用 ath11k 256M NSS 分配配置，把 WBM link 描述符
+池改为 32 KiB banks、NSS TX 描述符池改为 40 KiB chunks 并启用回收重试，
+避免 QCN6122 5 GHz 启动时出现高阶连续内存分配失败。
 该树按用户要求保留 **Linux 6.18**（`stmmac` + QSDK 14.0 NSS 数据面依赖它），
 并写入非 SNAPSHOT 的版本信息（ImmortalWrt 25.12.2 / `h3c-magic-nss-6.18`）。
 具体取舍见 `docs/h3c-magic-nss.md`。首次真机验证通过前，该工作流只保留

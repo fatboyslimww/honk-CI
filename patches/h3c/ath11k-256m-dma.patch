@@ -1,0 +1,227 @@
+wifi: ath11k: make 256M DMA allocations small enough for fragmented RAM
+
+The 256M memory profile allocates each radio's WBM idle-link pool as
+32768 * 128 bytes (4 MiB) in 2 MiB DMA banks. On a 256 MiB board the
+QCN6122 5 GHz radio becomes ready about 45 s after boot, when the DMA
+zone is fragmented into <=512 KiB blocks. The order-9 allocation in
+ath11k_dp_link_desc_setup then fails and the radio cannot initialize DP:
+
+  page allocation failure: order:9, mode:0xcc1(GFP_KERNEL|GFP_DMA)
+  ath11k b00a040.wifi: failed to setup link desc: -12
+  ath11k b00a040.wifi: failed to init DP: -12
+
+Even after splitting the pool, the next step allocates NSS TX descriptor
+memory in 240 KiB chunks (order 6), which is still a costly high-order
+allocation and fails in the same fragmented state:
+
+  ath11k b00a040.wifi: memory allocation for tx desc of size 327760 failed
+  ath11k b00a040.wifi: NSS SOC Initialization Failed :-22
+
+For IPQ5018/QCN6122 on the 256M memory profile:
+
+- cap the WBM idle-link pool at 8192 descriptors and split it into 32 KiB
+  (order-3) banks; raise DP_LINK_DESC_BANKS_MAX to 64 for the 33 banks;
+- pass __GFP_RETRY_MAYFAIL to the DP ring/link-desc allocations so
+  reclaim/compaction can retry instead of giving up after one pass;
+- split the NSS TX descriptor pool into descriptor-aligned 40 KiB chunks
+  and pass __GFP_RETRY_MAYFAIL there as well. A 40 KiB chunk is 512 TX
+  descriptors / 256 extension descriptors; a one-pool radio uses 26 of
+  the 32 primary memory-segment slots (9 tx + 17 ext), and a two-pool
+  radio uses 50 slots within the 32 primary + 64 additional slots.
+
+The 1G and 512M profiles keep the upstream 32768-descriptor / 2 MiB banks,
+240 KiB NSS TX descriptor chunks, and plain GFP_KERNEL retry behaviour.
+
+Also use each bank's actual size in the scatter-idle-list builder, which
+otherwise over-counts the small last bank when it is used.
+---
+diff --git a/drivers/net/wireless/ath/ath11k/dp.c b/drivers/net/wireless/ath/ath11k/dp.c
+index 375cbfc..1ddf3d1 100644
+--- a/drivers/net/wireless/ath/ath11k/dp.c
++++ b/drivers/net/wireless/ath/ath11k/dp.c
+@@ -13,6 +13,32 @@
+ #include "dp_rx.h"
+ #include "peer.h"
+ 
++static bool ath11k_dp_link_desc_256m(struct ath11k_base *ab)
++{
++	return ab->mem_profile &&
++	       ab->mem_profile->id == ATH11K_MEM_PROFILE_256M &&
++	       (ab->hw_rev == ATH11K_HW_IPQ5018_HW10 ||
++		ab->hw_rev == ATH11K_HW_QCN6122_HW10);
++}
++
++static u32 ath11k_dp_link_desc_bank_size(struct ath11k_base *ab)
++{
++	if (ath11k_dp_link_desc_256m(ab))
++		return DP_LINK_DESC_BANK_SIZE_256M;
++
++	return DP_LINK_DESC_ALLOC_SIZE_THRESH;
++}
++
++static gfp_t ath11k_dp_alloc_gfp(struct ath11k_base *ab)
++{
++	gfp_t gfp = GFP_KERNEL;
++
++	if (ath11k_dp_link_desc_256m(ab))
++		gfp |= __GFP_RETRY_MAYFAIL;
++
++	return gfp;
++}
++
+ static void ath11k_dp_htt_htc_tx_complete(struct ath11k_base *ab,
+ 					  struct sk_buff *skb)
+ {
+@@ -269,11 +295,11 @@ int ath11k_dp_srng_setup(struct ath11k_base *ab, struct dp_srng *ring,
+ 		ring->vaddr_unaligned = dma_alloc_noncoherent(ab->dev, ring->size,
+ 							      &ring->paddr_unaligned,
+ 							      DMA_FROM_DEVICE,
+-							      GFP_KERNEL);
++							      ath11k_dp_alloc_gfp(ab));
+ 	else
+ 		ring->vaddr_unaligned = dma_alloc_coherent(ab->dev, ring->size,
+ 							   &ring->paddr_unaligned,
+-							   GFP_KERNEL);
++							   ath11k_dp_alloc_gfp(ab));
+ 
+ 	if (!ring->vaddr_unaligned)
+ 		return -ENOMEM;
+@@ -578,7 +604,7 @@ static int ath11k_dp_scatter_idle_link_desc_setup(struct ath11k_base *ab,
+ 	for (i = 0; i < num_scatter_buf; i++) {
+ 		slist[i].vaddr = dma_alloc_coherent(ab->dev,
+ 						    HAL_WBM_IDLE_SCATTER_BUF_SIZE_MAX,
+-						    &slist[i].paddr, GFP_KERNEL);
++						    &slist[i].paddr, ath11k_dp_alloc_gfp(ab));
+ 		if (!slist[i].vaddr) {
+ 			ret = -ENOMEM;
+ 			goto err;
+@@ -592,7 +618,7 @@ static int ath11k_dp_scatter_idle_link_desc_setup(struct ath11k_base *ab,
+ 	for (i = 0; i < n_link_desc_bank; i++) {
+ 		align_bytes = link_desc_banks[i].vaddr -
+ 			      link_desc_banks[i].vaddr_unaligned;
+-		n_entries = (DP_LINK_DESC_ALLOC_SIZE_THRESH - align_bytes) /
++		n_entries = (link_desc_banks[i].size - align_bytes) /
+ 			     HAL_LINK_DESC_SIZE;
+ 		paddr = link_desc_banks[i].paddr;
+ 		while (n_entries) {
+@@ -649,7 +675,7 @@ static int ath11k_dp_link_desc_bank_alloc(struct ath11k_base *ab,
+ 	struct ath11k_dp *dp = &ab->dp;
+ 	int i;
+ 	int ret = 0;
+-	int desc_sz = DP_LINK_DESC_ALLOC_SIZE_THRESH;
++	u32 desc_sz = ath11k_dp_link_desc_bank_size(ab);
+ 
+ 	for (i = 0; i < n_link_desc_bank; i++) {
+ 		if (i == (n_link_desc_bank - 1) && last_bank_sz)
+@@ -658,7 +684,7 @@ static int ath11k_dp_link_desc_bank_alloc(struct ath11k_base *ab,
+ 		desc_bank[i].vaddr_unaligned =
+ 					dma_alloc_coherent(ab->dev, desc_sz,
+ 							   &desc_bank[i].paddr_unaligned,
+-							   GFP_KERNEL);
++							   ath11k_dp_alloc_gfp(ab));
+ 		if (!desc_bank[i].vaddr_unaligned) {
+ 			ret = -ENOMEM;
+ 			goto err;
+@@ -719,6 +745,10 @@ static int ath11k_wbm_idle_ring_setup(struct ath11k_base *ab, u32 *n_link_desc)
+ 	if (*n_link_desc & (*n_link_desc - 1))
+ 		*n_link_desc = 1 << fls(*n_link_desc);
+ 
++	if (ath11k_dp_link_desc_256m(ab) &&
++	    *n_link_desc > DP_LINK_DESC_COUNT_256M)
++		*n_link_desc = DP_LINK_DESC_COUNT_256M;
++
+ 	ret = ath11k_dp_srng_setup(ab, &dp->wbm_idle_ring,
+ 				   HAL_WBM_IDLE_LINK, 0, 0, *n_link_desc);
+ 	if (ret) {
+@@ -735,6 +765,7 @@ int ath11k_dp_link_desc_setup(struct ath11k_base *ab,
+ {
+ 	u32 tot_mem_sz;
+ 	u32 n_link_desc_bank, last_bank_sz;
++	u32 bank_size = ath11k_dp_link_desc_bank_size(ab);
+ 	u32 entry_sz, align_bytes, n_entries;
+ 	u32 paddr;
+ 	u32 *desc;
+@@ -743,15 +774,15 @@ int ath11k_dp_link_desc_setup(struct ath11k_base *ab,
+ 	tot_mem_sz = n_link_desc * HAL_LINK_DESC_SIZE;
+ 	tot_mem_sz += HAL_LINK_DESC_ALIGN;
+ 
+-	if (tot_mem_sz <= DP_LINK_DESC_ALLOC_SIZE_THRESH) {
++	if (tot_mem_sz <= bank_size) {
+ 		n_link_desc_bank = 1;
+ 		last_bank_sz = tot_mem_sz;
+ 	} else {
+ 		n_link_desc_bank = tot_mem_sz /
+-				   (DP_LINK_DESC_ALLOC_SIZE_THRESH -
++				   (bank_size -
+ 				    HAL_LINK_DESC_ALIGN);
+ 		last_bank_sz = tot_mem_sz %
+-			       (DP_LINK_DESC_ALLOC_SIZE_THRESH -
++			       (bank_size -
+ 				HAL_LINK_DESC_ALIGN);
+ 
+ 		if (last_bank_sz)
+diff --git a/drivers/net/wireless/ath/ath11k/dp.h b/drivers/net/wireless/ath/ath11k/dp.h
+index 05eb626..ec2246c 100644
+--- a/drivers/net/wireless/ath/ath11k/dp.h
++++ b/drivers/net/wireless/ath/ath11k/dp.h
+@@ -158,7 +158,17 @@ struct dp_link_desc_bank {
+ 
+ /* Size to enforce scatter idle list mode */
+ #define DP_LINK_DESC_ALLOC_SIZE_THRESH 0x200000
+-#define DP_LINK_DESC_BANKS_MAX 8
++/* 8192 descriptors in 32 KiB banks need 33 banks on the 256M profile. */
++#define DP_LINK_DESC_BANKS_MAX 64
++
++/* On the 256M memory profile the 2 MiB WBM idle-link banks are an order-9
++ * DMA allocation that regularly fails once the boot-time page cache has
++ * fragmented the small DMA zone. Split the pool into 32 KiB banks and cap
++ * it at 8192 descriptors: the NSS data path keeps far fewer in flight, and
++ * the same descriptors now come from the buddy allocator's small blocks.
++ */
++#define DP_LINK_DESC_BANK_SIZE_256M	0x8000
++#define DP_LINK_DESC_COUNT_256M		8192
+ 
+ #define DP_RX_DESC_COOKIE_INDEX_MAX		0x3ffff
+ #define DP_RX_DESC_COOKIE_POOL_ID_MAX		0x1c0000
+diff --git a/drivers/net/wireless/ath/ath11k/nss.c b/drivers/net/wireless/ath/ath11k/nss.c
+index 3f401fb..014a020 100644
+--- a/drivers/net/wireless/ath/ath11k/nss.c
++++ b/drivers/net/wireless/ath/ath11k/nss.c
+@@ -2873,21 +2873,34 @@ static int ath11k_nss_tx_desc_mem_alloc(struct ath11k_base *ab, u32 required_siz
+ {
+ 	int i, alloc_size;
+ 	int curr_page_idx;
++	int max_alloc = WIFILI_NSS_MAX_MEM_PAGE_SIZE;
++	gfp_t gfp = GFP_KERNEL;
+ 
+ 	ath11k_dbg(ab, ATH11K_DBG_NSS, "tx desc mem alloc size: %d\n", required_size);
+ 
++	/* The 256M profile has 32 primary + 64 additional memory-segment
++	 * slots. A 40 KiB chunk is 512 TX descriptors (256 ext descriptors),
++	 * keeping a one-pool radio at 26 primary slots (9 + 17) while
++	 * avoiding the 240 KiB order-6 allocation. Let reclaim/compaction
++	 * retry instead of giving up on a fragmented 256 MB DMA zone.
++	 */
++	if (ath11k_nss_256m_enabled(ab)) {
++		max_alloc = 40 * 1024;
++		gfp |= __GFP_RETRY_MAYFAIL;
++	}
++
+ 	curr_page_idx = *page_idx;
+ 
+ 	for (i = 0, alloc_size = 0; i < required_size; i += alloc_size) {
+ 		alloc_size = required_size - i;
+ 
+-		if (alloc_size > WIFILI_NSS_MAX_MEM_PAGE_SIZE)
+-			alloc_size = WIFILI_NSS_MAX_MEM_PAGE_SIZE;
++		if (alloc_size > max_alloc)
++			alloc_size = max_alloc;
+ 
+ 		ab->nss.tx_desc_vaddr[curr_page_idx] =
+ 					dma_alloc_coherent(ab->dev, alloc_size,
+ 							   &ab->nss.tx_desc_paddr[curr_page_idx],
+-							   GFP_KERNEL);
++							   gfp);
+ 
+ 		if (!ab->nss.tx_desc_vaddr[curr_page_idx])
+ 			return -ENOMEM;
