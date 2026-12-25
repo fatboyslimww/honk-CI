@@ -335,6 +335,31 @@ install -d "$TREE/package/homeproxy"
 find "$GITHUB_WORKSPACE/.pz-l8-homeproxy" -mindepth 1 -maxdepth 1 \
 	! -name .git -exec cp -a {} "$TREE/package/homeproxy/" \;
 
+# sing-box 1.14.0 deprecates remote rule-set `download_detour` in favour of
+# `http_client` and adds local `initial_path`; ImmortalWrt v25.12.2's feed
+# still ships sing-box 1.12.25, so the helper switches on the detected version.
+SINGBOX_VERSION=$(bash "$SRC_ROOT/Scripts/singbox-version.sh" "$TREE") ||
+	die "failed to detect sing-box version"
+bash "$SRC_ROOT/Scripts/patch-homeproxy-singbox.sh" \
+	"$TREE/package/homeproxy" "$SINGBOX_VERSION" ||
+	die "HomeProxy sing-box config patch failed"
+
+# Prevent a failed remote rule-set fetch (tmpfs cache is empty at boot) from
+# crash-looping sing-box while DNS/TPROXY hijack rules remain active.
+bash "$SRC_ROOT/Scripts/patch-homeproxy-init.sh" "$TREE/package/homeproxy" ||
+	die "HomeProxy startup readiness gate failed"
+if bash "$SRC_ROOT/Scripts/singbox-version.sh" --modern "$SINGBOX_VERSION"; then
+	HOMEPROXY_RULESET_MODE="http_client detour + local initial_path"
+	bash "$SRC_ROOT/Scripts/fetch-homeproxy-rulesets.sh" \
+		"$TREE/package/homeproxy/root/etc/homeproxy/ruleset" ||
+		die "failed to install HomeProxy initial rule-sets"
+	say "homeproxy: sing-box $SINGBOX_VERSION: http_client detour + local initial rule-sets"
+else
+	HOMEPROXY_RULESET_MODE="legacy download_detour (sing-box $SINGBOX_VERSION < 1.14)"
+	say "homeproxy: sing-box $SINGBOX_VERSION: keeping legacy download_detour; hijack gated on sing-box"
+fi
+say "homeproxy: DNS/TPROXY hijack activates only after sing-box stays running"
+
 #=============================================================================
 # Ignore image size limits: keep oversized images, only warn in the log.
 #=============================================================================
@@ -412,6 +437,9 @@ pz_l8_ref      mufeng05/openwrt-cmcc-pz-l8-nss
 pz_l8_commit   $PZ_REF_COMMIT
 homeproxy      immortalwrt/homeproxy
 homeproxy_commit $HOMEPROXY_COMMIT
+singbox_version $SINGBOX_VERSION
+homeproxy_singbox $HOMEPROXY_RULESET_MODE
+homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
 proxy          HomeProxy + sing-box (honk removed)
 memory_prune   honk/v2ray-geodata/zram/USB/automount/fs modules excluded
 nss_driver     QSDK 14.0 (2026-04-10, d7ef98b1)
@@ -422,6 +450,8 @@ if [ -n "${GITHUB_ENV:-}" ]; then
 	{
 		echo "PZ_L8_REF_COMMIT=$PZ_REF_COMMIT"
 		echo "HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
+		echo "HOMEPROXY_SINGBOX_VERSION=$SINGBOX_VERSION"
+		echo "HOMEPROXY_RULESET_MODE=$HOMEPROXY_RULESET_MODE"
 	} >> "$GITHUB_ENV"
 fi
 

@@ -770,6 +770,38 @@ print("homeproxy: replaced removed L.ui shortcut in node import")
 PY
 say "homeproxy: node view uses the ui class instead of removed L.ui"
 
+#=============================================================================
+# HomeProxy: version-aware rule-set config + startup readiness gate
+#=============================================================================
+# sing-box 1.14.0 deprecates the remote rule-set `download_detour` option in
+# favour of `http_client: { detour: ... }` and adds local `initial_path`.
+# Older feeds (sing-box < 1.14) must keep `download_detour`, so the patch
+# helper switches on the detected sing-box version.
+SINGBOX_VERSION=$(bash "$SRC_ROOT/Scripts/singbox-version.sh" "$TREE") ||
+	die "failed to detect sing-box version"
+bash "$SRC_ROOT/Scripts/patch-homeproxy-singbox.sh" \
+	"$TREE/package/homeproxy" "$SINGBOX_VERSION" ||
+	die "HomeProxy sing-box config patch failed"
+
+# Keep HomeProxy able to start when the proxy or network is unavailable:
+# sing-box performs a synchronous initial remote rule-set fetch when the
+# tmpfs cache is empty and FATALs if it fails. With sing-box 1.14+ ship local
+# initial rule-sets, and only activate DNS/TPROXY hijack after sing-box stays
+# running. Older feeds keep download_detour but still get the startup gate.
+bash "$SRC_ROOT/Scripts/patch-homeproxy-init.sh" "$TREE/package/homeproxy" ||
+	die "HomeProxy startup readiness gate failed"
+if bash "$SRC_ROOT/Scripts/singbox-version.sh" --modern "$SINGBOX_VERSION"; then
+	HOMEPROXY_RULESET_MODE="http_client detour + local initial_path"
+	bash "$SRC_ROOT/Scripts/fetch-homeproxy-rulesets.sh" \
+		"$TREE/package/homeproxy/root/etc/homeproxy/ruleset" ||
+		die "failed to install HomeProxy initial rule-sets"
+	say "homeproxy: sing-box $SINGBOX_VERSION: http_client detour + local initial rule-sets"
+else
+	HOMEPROXY_RULESET_MODE="legacy download_detour (sing-box $SINGBOX_VERSION < 1.14)"
+	say "homeproxy: sing-box $SINGBOX_VERSION: keeping legacy download_detour; hijack gated on sing-box"
+fi
+say "homeproxy: DNS/TPROXY hijack activates only after sing-box stays running"
+
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
 # board defaults wholesale. The upstream package only applies these values on
 # a fresh configuration, and U-Boot environment overrides still win.
@@ -827,6 +859,9 @@ homeproxy_commit $HOMEPROXY_COMMIT
 homeproxy_features cached sing-box version/tags in /etc/homeproxy, primed by uci-defaults
 homeproxy_luci_api network.Hosts passed to fwtool; node import uses ui.hideModal
 homeproxy_ucode ucode-mod-math explicitly selected for generate_client.uc
+singbox_version $SINGBOX_VERSION
+homeproxy_singbox $HOMEPROXY_RULESET_MODE
+homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
 geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed symlink removed)
@@ -843,6 +878,8 @@ if [ -n "${GITHUB_ENV:-}" ]; then
 		echo "H3C_SOURCE_COMMIT=$H3C_COMMIT"
 		echo "H3C_HONK_COMMIT=$HONK_COMMIT"
 		echo "H3C_HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
+		echo "H3C_SINGBOX_VERSION=$SINGBOX_VERSION"
+		echo "H3C_HOMEPROXY_RULESET_MODE=$HOMEPROXY_RULESET_MODE"
 		echo "H3C_WALL_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi

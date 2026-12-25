@@ -86,6 +86,21 @@ UPDATE_PACKAGE "honk" "kenzok8/openwrt-honk" "main" "pkg"
 # HomeProxy: the sing-box-based LuCI frontend. Selected in every Config/*.txt;
 # the runtime `sing-box` package comes from the normal packages feed.
 UPDATE_PACKAGE "homeproxy" "immortalwrt/homeproxy" "master"
+# sing-box 1.14.0 deprecates remote rule-set `download_detour` in favour of
+# `http_client` and adds local `initial_path`; ImmortalWrt v25.12.2's feed
+# still ships sing-box 1.12.25, so the helper switches on the detected version.
+SB_VERSION=$(bash "$GITHUB_WORKSPACE/Scripts/singbox-version.sh" .) || exit 1
+bash "$GITHUB_WORKSPACE/Scripts/patch-homeproxy-singbox.sh" \
+	./package/homeproxy "$SB_VERSION" ||
+	exit 1
+# Keep DNS/TPROXY hijack disabled until sing-box stays running, so a failed
+# rule-set download cannot blackhole DNS and TCP.
+bash "$GITHUB_WORKSPACE/Scripts/patch-homeproxy-init.sh" ./package/homeproxy ||
+	exit 1
+if bash "$GITHUB_WORKSPACE/Scripts/singbox-version.sh" --modern "$SB_VERSION"; then
+	bash "$GITHUB_WORKSPACE/Scripts/fetch-homeproxy-rulesets.sh" \
+		./package/homeproxy/root/etc/homeproxy/ruleset || exit 1
+fi
 
 # X86/ROCKCHIP: patch the freshly cloned upstream source and point the Makefile
 # at the p1 core built by .github/workflows/HONK-CORE.yml. Both are anchored; a

@@ -40,7 +40,7 @@ The image is intentionally small:
 |---|---|
 | forwarding | `kmod-qca-nss-drv`, `kmod-qca-nss-dp`, `kmod-qca-nss-ecm`, `kmod-qca-ssdk`, `nss-firmware-ipq50xx` |
 | WiFi | `ath11k-firmware-ipq5018-qcn6122`, `ipq-wifi-cmcc_pz-l8` |
-| proxy | `luci-app-homeproxy` + `sing-box` (honk, luci-app-honk, v2ray-geodata removed) |
+| proxy | `luci-app-homeproxy` + `sing-box` (honk, luci-app-honk, v2ray-geodata removed); DNS/TPROXY hijack gated on sing-box staying up; 1.14+ feeds also get `http_client` + local initial rule-sets |
 | UI | `luci-light` + Bootstrap; no package-manager, Docker or UPnP |
 | monitoring | `ip-full` for `nss-offload`'s `ip link show eth0` UP check |
 | memory | no zram; `automount`, USB host/storage and ext4/vfat/exfat/ntfs3 modules pruned for the 256 MB/no-USB board |
@@ -62,6 +62,13 @@ so watch the image size if additional packages are enabled.
   modules) and the USB host stack. This saves both kernel memory and flash.
 - honk + luci-app-honk (and their v2ray-geodata / honk-only kernel dependencies)
   are not installed; HomeProxy + sing-box is the only proxy stack.
+- HomeProxy's DNS/TPROXY hijack is enabled only after sing-box stays running,
+  so a failed remote rule-set fetch at boot (the cache is in tmpfs) cannot
+  leave stale hijack rules blackholing DNS and TCP. ImmortalWrt `v25.12.2`'s
+  packages feed currently ships sing-box 1.12.25, which does not support the
+  1.14+ `http_client`/`initial_path` fields, so `download_detour` remains; if
+  the feed moves to 1.14+, the build-time helper switches automatically and
+  also ships local initial rule-sets.
 - The package set drops all unrelated daemons and proxy frontends.
 
 ## Flashing

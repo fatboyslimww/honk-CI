@@ -131,6 +131,16 @@ jobs:
           grep -Fq 'compatibleHosts' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/client.js
           grep -Fq '() => ui.hideModal()' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
           ! grep -Fq 'L.ui.hideModal' package/homeproxy/htdocs/luci-static/resources/view/homeproxy/node.js
+          ! grep -Fq 'download_detour' package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "http_client: { detour: 'main-out' }" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq 'http_client: rule_set_http_client' package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          test -s package/homeproxy/root/etc/homeproxy/ruleset/geoip-cn.srs
+          test -s package/homeproxy/root/etc/homeproxy/ruleset/geosite-cn.srs
+          test -s package/homeproxy/root/etc/homeproxy/ruleset/geosite-noncn.srs
+          grep -Fq "initial_path: '/etc/homeproxy/ruleset/geoip-cn.srs'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq '[ -d "$HP_DIR/ruleset" ] && procd_add_jail_mount "$HP_DIR/ruleset/"' package/homeproxy/root/etc/init.d/homeproxy
+          grep -Fq 'service_started() {' package/homeproxy/root/etc/init.d/homeproxy
+          grep -Fq 'homeproxy_network_down' package/homeproxy/root/etc/init.d/homeproxy
           ! find package/feeds -maxdepth 2 -name v2ray-geodata -print -quit | grep -q .
           grep -Fq 'GEOIP_FILE:=geoip-only-cn-private.dat' package/v2ray-geodata/Makefile
           grep -Fq 'URL_FILE:=geoip-only-cn-private.dat' package/v2ray-geodata/Makefile
@@ -199,6 +209,9 @@ jobs:
           homeproxy       immortalwrt/homeproxy
           homeproxy_commit ${H3C_HOMEPROXY_COMMIT:-unknown}
           homeproxy_ucode ucode-mod-math (generate_client.uc math import)
+          singbox_version ${H3C_SINGBOX_VERSION:-unknown}
+          homeproxy_singbox ${H3C_HOMEPROXY_RULESET_MODE:-unknown}
+          homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
           geoip_dataset   geoip-only-cn-private
           ath11k_256m     link-desc 32 KiB banks and NSS TX-desc 40 KiB chunks; NSS 256M alloc profile enabled
           honk_lowmem     NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
@@ -349,6 +362,9 @@ jobs:
             HomeProxy：适配 LuCI network.Hosts / fwtool API
             HomeProxy：节点导入改用 ui.hideModal，移除已失效的 L.ui 快捷键
             HomeProxy：显式安装 ucode-mod-math，修复 generate_client.uc 启动报错
+            HomeProxy：remote rule-set 改用 `http_client: { detour: ... }`，消除 sing-box 1.14 的 `download_detour` 弃用警告
+            HomeProxy：内置 rule-set 增加本地 `initial_path`，代理不可用时不再启动 FATAL/崩溃循环
+            HomeProxy：sing-box 确认稳定运行后才启用 DNS/TPROXY 劫持，崩溃循环时不再黑洞 DNS/TCP
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
             Wi-Fi：ath11k 256M 配置将 WBM link 描述符池缩至 8192 并改为 32 KiB banks，NSS TX 描述符改为 40 KiB chunks 并允许回收重试，避免 5 GHz QCN6122 启动时高阶连续内存分配失败
             honk：NX54 使用 preconnect 0 / dials 32；HW-B 移除 honk/luci-app-honk 及独占依赖（v2ray-geodata、TC/NFQUEUE/veth、curl/sqlite3/coreutils）

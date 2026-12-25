@@ -76,7 +76,15 @@ copy of the H3C tree in this repository.
   After a sysupgrade, hard-refresh the browser (Ctrl+F5) or open LuCI in a
   private window if the old HomeProxy `client.js` is still cached.
   The node import path uses the imported `ui.hideModal()` instead of the
-  removed `L.ui` shortcut. Image size limits are intentionally ignored for
+  removed `L.ui` shortcut. Remote rule-sets are generated with
+  `http_client: { detour: ... }` instead of the sing-box 1.14-deprecated
+  `download_detour` option, so the client no longer logs the deprecation
+  warning on start. The built-in `geoip-cn`, `geosite-cn` and `geosite-noncn`
+  rule-sets are installed under `/etc/homeproxy/ruleset/` and referenced via
+  `initial_path`, so a failed remote fetch no longer FATALs sing-box at boot;
+  the remote URL still refreshes them in the background. DNS/TPROXY hijack is
+  activated only after sing-box stays running, so a startup crash loop cannot
+  blackhole DNS and TCP. Image size limits are intentionally ignored for
   these builds, so the combined image may exceed the stock 40/45.25 MiB slots;
   only flash it on a layout with enough room (see the upstream large-partition
   instructions).

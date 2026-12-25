@@ -104,7 +104,16 @@ Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-qca-nss.sh /
   上游漂移会在 `Packages.sh` 直接报错。
 - HomeProxy：`Scripts/Packages.sh` 从 `immortalwrt/homeproxy` 拉 `luci-app-homeproxy`，
   PZ-L8 / H3C 在各自 apply 脚本里按 commit 固定；运行时核心 `sing-box`
-  来自各源码树的 packages feed。
+  来自各源码树的 packages feed。三个安装路径都会用
+  `Scripts/singbox-version.sh` 检测 sing-box 版本：`>= 1.14` 时由
+  `Scripts/patch-homeproxy-singbox.sh` 把已弃用的 remote rule-set
+  `download_detour` 改为 `http_client: { detour: ... }`，并把
+  `geoip-cn` / `geosite-cn` / `geosite-noncn` 由
+  `Scripts/fetch-homeproxy-rulesets.sh` 按 commit/哈希固定下载到
+  `/etc/homeproxy/ruleset/` 作为 `initial_path`；ImmortalWrt `v25.12.2`
+  当前 feed 的 sing-box 1.12.25 不支持这些字段，会保持 `download_detour`。
+  `Scripts/patch-homeproxy-init.sh` 对所有版本生效，确保只有 sing-box
+  稳定运行后才启用 DNS/TPROXY 劫持，避免启动崩溃循环时黑洞 DNS/TCP。
 - einat：二进制来自 `kwrum1/dpd-fw` 的 `einat-p2` release，哈希写死在
   `ebpf/einat-ebpf/Makefile`；返回码/回归由 dpd-fw 的 `einat` 工作流保证。
 - DPD 数据面源码由 `Scripts/Fetch-DPD.sh` 固定到 `c81b416db40b`：这是
