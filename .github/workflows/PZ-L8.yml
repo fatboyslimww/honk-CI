@@ -122,9 +122,18 @@ jobs:
             grep -Fq "http_client: { detour: 'main-out' }" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
             grep -Fq "initial_path: '/etc/homeproxy/ruleset/geoip-cn.srs'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
             test -s package/homeproxy/root/etc/homeproxy/ruleset/geoip-cn.srs
+            grep -Fq "query_type: [1, 28, 65]" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Fq "action: 'evaluate'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Fq "match_response: true" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Fq "action: 'respond'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Fq "mode: 'and'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            ! grep -Eq "^[[:space:]]{3}strategy: 'prefer_ipv6'$" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
           else
             ! grep -Fq 'http_client:' package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
             ! grep -Fq 'initial_path:' package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Fq "mode: 'and'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            grep -Eq "^[[:space:]]{3}strategy: 'prefer_ipv6'$" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+            ! grep -Fq "match_response:" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
           fi
 
       - name: Download sources
@@ -228,6 +237,7 @@ jobs:
           proxy           HomeProxy + sing-box (honk removed)
           singbox_version ${HOMEPROXY_SINGBOX_VERSION:-unknown}
           homeproxy_singbox ${HOMEPROXY_RULESET_MODE:-unknown}
+          homeproxy_dns_rules ${HOMEPROXY_DNS_MODE:-unknown}
           homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
           zram            removed (not installed)
           plugin_prune    honk + luci-app-honk + v2ray-geodata + honk-only coreutils-stat/sqlite3-cli/ucode-mod-socket/nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth excluded
@@ -295,6 +305,7 @@ jobs:
             板级与 NSS 支持：`mufeng05/openwrt-cmcc-pz-l8-nss` @ `${{ env.PZ_L8_REF_COMMIT }}`
             代理：HomeProxy + sing-box（已移除 honk / luci-app-honk）
             HomeProxy：按构建中的 sing-box 版本自动选择 rule-set 配置（1.14+ 使用 `http_client` + 本地 `initial_path`，1.12 保持 `download_detour`）
+            HomeProxy：sing-box 1.14+ 的 bypass DNS 规则迁移为 `evaluate` + `match_response`，1.12 保持原规则
             HomeProxy：sing-box 确认稳定运行后才启用 DNS/TPROXY 劫持，崩溃循环时不再黑洞 DNS/TCP
             转发：Qualcomm NSS / ECM（硬件卸载）
             内存：256 MB 板级 pbuf 调优；不安装 honk/zram；移除闲置 USB/automount/ext4 等内核模块

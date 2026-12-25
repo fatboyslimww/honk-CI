@@ -112,6 +112,9 @@ Scripts/             Packages.sh / Handles.sh / Settings.sh / apply-qca-nss.sh /
   `Scripts/fetch-homeproxy-rulesets.sh` 按 commit/哈希固定下载到
   `/etc/homeproxy/ruleset/` 作为 `initial_path`；ImmortalWrt `v25.12.2`
   当前 feed 的 sing-box 1.12.25 不支持这些字段，会保持 `download_detour`。
+  sing-box 1.14+ 下，`bypass_mainland_china` 的内置 DNS 规则也会从已弃用的
+  legacy address filter / DNS action `strategy` 迁移为 `evaluate` +
+  `match_response` + `respond`。
   `Scripts/patch-homeproxy-init.sh` 对所有版本生效，确保只有 sing-box
   稳定运行后才启用 DNS/TPROXY 劫持，避免启动崩溃循环时黑洞 DNS/TCP。
 - einat：二进制来自 `kwrum1/dpd-fw` 的 `einat-p2` release，哈希写死在

@@ -138,6 +138,12 @@ jobs:
           test -s package/homeproxy/root/etc/homeproxy/ruleset/geosite-cn.srs
           test -s package/homeproxy/root/etc/homeproxy/ruleset/geosite-noncn.srs
           grep -Fq "initial_path: '/etc/homeproxy/ruleset/geoip-cn.srs'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "query_type: [1, 28, 65]" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "action: 'evaluate'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "match_response: true" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "action: 'respond'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          grep -Fq "mode: 'and'" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
+          ! grep -Eq "^[[:space:]]{3}strategy: 'prefer_ipv6'$" package/homeproxy/root/etc/homeproxy/scripts/generate_client.uc
           grep -Fq '[ -d "$HP_DIR/ruleset" ] && procd_add_jail_mount "$HP_DIR/ruleset/"' package/homeproxy/root/etc/init.d/homeproxy
           grep -Fq 'service_started() {' package/homeproxy/root/etc/init.d/homeproxy
           grep -Fq 'homeproxy_network_down' package/homeproxy/root/etc/init.d/homeproxy
@@ -211,6 +217,7 @@ jobs:
           homeproxy_ucode ucode-mod-math (generate_client.uc math import)
           singbox_version ${H3C_SINGBOX_VERSION:-unknown}
           homeproxy_singbox ${H3C_HOMEPROXY_RULESET_MODE:-unknown}
+          homeproxy_dns_rules ${H3C_HOMEPROXY_DNS_MODE:-unknown}
           homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
           geoip_dataset   geoip-only-cn-private
           ath11k_256m     link-desc 32 KiB banks and NSS TX-desc 40 KiB chunks; NSS 256M alloc profile enabled
@@ -364,6 +371,7 @@ jobs:
             HomeProxy：显式安装 ucode-mod-math，修复 generate_client.uc 启动报错
             HomeProxy：remote rule-set 改用 `http_client: { detour: ... }`，消除 sing-box 1.14 的 `download_detour` 弃用警告
             HomeProxy：内置 rule-set 增加本地 `initial_path`，代理不可用时不再启动 FATAL/崩溃循环
+            HomeProxy：DNS 规则迁移为 `evaluate` + `match_response` + `respond`，消除 legacy address filter 与 `strategy` 弃用警告
             HomeProxy：sing-box 确认稳定运行后才启用 DNS/TPROXY 劫持，崩溃循环时不再黑洞 DNS/TCP
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
             Wi-Fi：ath11k 256M 配置将 WBM link 描述符池缩至 8192 并改为 32 KiB banks，NSS TX 描述符改为 40 KiB chunks 并允许回收重试，避免 5 GHz QCN6122 启动时高阶连续内存分配失败

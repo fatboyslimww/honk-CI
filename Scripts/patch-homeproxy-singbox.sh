@@ -17,6 +17,13 @@
 # by Scripts/fetch-homeproxy-rulesets.sh). The remote URL remains configured,
 # so sing-box updates the rule-sets in the background once the proxy is up.
 #
+# The built-in bypass_mainland_china DNS rules also still use the 1.14
+# deprecated `strategy` DNS action option and the legacy `geoip-cn` address
+# filter. On 1.14+ they are migrated to `evaluate` + `match_response` +
+# `respond`; per-rule strategy has no 1.14 replacement and is dropped in favour
+# of the global dns.strategy (the old `prefer_ipv6` override did not affect
+# client A/AAAA answers anyway).
+#
 # Both `http_client` and `initial_path` only exist in sing-box 1.14+; older
 # feeds (ImmortalWrt v25.12.2 ships sing-box 1.12.25) must keep the legacy
 # `download_detour` field and are left untouched.
@@ -132,9 +139,72 @@ for tag, url in builtin_rule_sets:
 if text.count("initial_path: '/etc/homeproxy/ruleset/") != 3:
     raise SystemExit("homeproxy: expected 3 initial_path entries in generate_client.uc")
 
+# Migrate the built-in bypass_mainland_china DNS rules off the 1.14 deprecated
+# DNS action `strategy` and legacy address filter fields.
+dns_old = """\t\tpush(config.dns.rules, {
+\t\t\trule_set: 'geosite-cn',
+\t\t\taction: 'route',
+\t\t\tserver: 'china-dns',
+\t\t\tstrategy: 'prefer_ipv6'
+\t\t});
+\t\tpush(config.dns.rules, {
+\t\t\ttype: 'logical',
+\t\t\tmode: 'and',
+\t\t\trules: [
+\t\t\t\t{
+\t\t\t\t\trule_set: 'geosite-noncn',
+\t\t\t\t\tinvert: true
+\t\t\t\t},
+\t\t\t\t{
+\t\t\t\t\trule_set: 'geoip-cn'
+\t\t\t\t}
+\t\t\t],
+\t\t\taction: 'route',
+\t\t\tserver: 'china-dns',
+\t\t\tstrategy: 'prefer_ipv6'
+\t\t});
+"""
+
+dns_new = """\t\tpush(config.dns.rules, {
+\t\t\trule_set: 'geosite-cn',
+\t\t\taction: 'route',
+\t\t\tserver: 'china-dns'
+\t\t});
+\t\tpush(config.dns.rules, {
+\t\t\ttype: 'logical',
+\t\t\tmode: 'and',
+\t\t\trules: [
+\t\t\t\t{
+\t\t\t\t\trule_set: 'geosite-noncn',
+\t\t\t\t\tinvert: true
+\t\t\t\t},
+\t\t\t\t{
+\t\t\t\t\tquery_type: [1, 28, 65]
+\t\t\t\t}
+\t\t\t],
+\t\t\taction: 'evaluate',
+\t\t\tserver: 'china-dns'
+\t\t});
+\t\tpush(config.dns.rules, {
+\t\t\tmatch_response: true,
+\t\t\trule_set: 'geoip-cn',
+\t\t\taction: 'respond'
+\t\t});
+"""
+
+if dns_new not in text:
+    if dns_old not in text:
+        raise SystemExit("homeproxy: bypass_mainland_china DNS rules block not found")
+    text = text.replace(dns_old, dns_new, 1)
+
+if dns_old in text:
+    raise SystemExit("homeproxy: deprecated bypass DNS rules are still present")
+if "query_type: [1, 28, 65]" not in text or "match_response: true" not in text:
+    raise SystemExit("homeproxy: migrated bypass DNS rules not found after patch")
+
 with open(path, "w", encoding="utf-8") as f:
     f.write(text)
-print("homeproxy: remote rule-sets use http_client detour + local initial_path")
+print("homeproxy: remote rule-sets + bypass DNS rules migrated for sing-box 1.14+")
 PY
 
 if bash "$(cd "$(dirname "$0")" && pwd)/singbox-version.sh" --modern "$SB_VERSION"; then

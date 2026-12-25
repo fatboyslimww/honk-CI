@@ -84,7 +84,11 @@ copy of the H3C tree in this repository.
   `initial_path`, so a failed remote fetch no longer FATALs sing-box at boot;
   the remote URL still refreshes them in the background. DNS/TPROXY hijack is
   activated only after sing-box stays running, so a startup crash loop cannot
-  blackhole DNS and TCP. Image size limits are intentionally ignored for
+  blackhole DNS and TCP. The built-in bypass DNS rules are also migrated from
+  the sing-box 1.14-deprecated legacy address filter fields and per-rule
+  `strategy` action option to `evaluate` + `match_response` + `respond`, so
+  the client starts without DNS deprecation warnings. Image size limits are
+  intentionally ignored for
   these builds, so the combined image may exceed the stock 40/45.25 MiB slots;
   only flash it on a layout with enough room (see the upstream large-partition
   instructions).

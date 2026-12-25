@@ -792,14 +792,17 @@ bash "$SRC_ROOT/Scripts/patch-homeproxy-init.sh" "$TREE/package/homeproxy" ||
 	die "HomeProxy startup readiness gate failed"
 if bash "$SRC_ROOT/Scripts/singbox-version.sh" --modern "$SINGBOX_VERSION"; then
 	HOMEPROXY_RULESET_MODE="http_client detour + local initial_path"
+	HOMEPROXY_DNS_MODE="evaluate + match_response (no legacy address filter/strategy)"
 	bash "$SRC_ROOT/Scripts/fetch-homeproxy-rulesets.sh" \
 		"$TREE/package/homeproxy/root/etc/homeproxy/ruleset" ||
 		die "failed to install HomeProxy initial rule-sets"
 	say "homeproxy: sing-box $SINGBOX_VERSION: http_client detour + local initial rule-sets"
 else
 	HOMEPROXY_RULESET_MODE="legacy download_detour (sing-box $SINGBOX_VERSION < 1.14)"
+	HOMEPROXY_DNS_MODE="legacy address filter + strategy (sing-box $SINGBOX_VERSION < 1.14)"
 	say "homeproxy: sing-box $SINGBOX_VERSION: keeping legacy download_detour; hijack gated on sing-box"
 fi
+say "homeproxy: DNS rules: $HOMEPROXY_DNS_MODE"
 say "homeproxy: DNS/TPROXY hijack activates only after sing-box stays running"
 
 # Keep the repository's SSID/key/LAN convention without replacing the H3C
@@ -861,6 +864,7 @@ homeproxy_luci_api network.Hosts passed to fwtool; node import uses ui.hideModal
 homeproxy_ucode ucode-mod-math explicitly selected for generate_client.uc
 singbox_version $SINGBOX_VERSION
 homeproxy_singbox $HOMEPROXY_RULESET_MODE
+homeproxy_dns_rules $HOMEPROXY_DNS_MODE
 homeproxy_startup DNS/TPROXY hijack activates only after sing-box stays running
 v2ray_geodata  kenzok8/wall
 geo_commit     $WALL_COMMIT
@@ -880,6 +884,7 @@ if [ -n "${GITHUB_ENV:-}" ]; then
 		echo "H3C_HOMEPROXY_COMMIT=$HOMEPROXY_COMMIT"
 		echo "H3C_SINGBOX_VERSION=$SINGBOX_VERSION"
 		echo "H3C_HOMEPROXY_RULESET_MODE=$HOMEPROXY_RULESET_MODE"
+		echo "H3C_HOMEPROXY_DNS_MODE=$HOMEPROXY_DNS_MODE"
 		echo "H3C_WALL_COMMIT=$WALL_COMMIT"
 	} >> "$GITHUB_ENV"
 fi

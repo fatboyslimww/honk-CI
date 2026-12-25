@@ -68,7 +68,9 @@ so watch the image size if additional packages are enabled.
   packages feed currently ships sing-box 1.12.25, which does not support the
   1.14+ `http_client`/`initial_path` fields, so `download_detour` remains; if
   the feed moves to 1.14+, the build-time helper switches automatically and
-  also ships local initial rule-sets.
+  also ships local initial rule-sets and migrates the bypass DNS rules to
+  `evaluate` + `match_response`. On the current 1.12.25 feed the legacy DNS
+  rules remain unchanged.
 - The package set drops all unrelated daemons and proxy frontends.
 
 ## Flashing
