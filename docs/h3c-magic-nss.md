@@ -208,8 +208,16 @@ The default LAN address is `192.168.10.1`. This repository's build sets the
 Wi-Fi SSID/key from the workflow (`WRT_SSID` / `WRT_WORD`), while the upstream
 U-Boot environment overrides still take precedence.
 
+## Hardware validation
+
+- **2026-12-25 — HW-B (`h3c_magic-rc3000-v1`)**: flashed
+  `dpd-fw-wrt-H3C-MAGIC-NSS-26.12.24-20.19.04` (source commit `f1b3dca`).
+  2.4 GHz and 5 GHz SSIDs both come up consistently on real hardware, and
+  the intermittent 5 GHz bring-up failure / `ath11k` NSS DMA allocation
+  errors are gone. NX54 validation is still pending.
+
 ## CI trigger
 
-`H3C-MAGIC-NSS.yml` is deliberately **manual-only** at first. Do not add the
-`Auto-Clean` `workflow_run` trigger until the first image has been validated on
-real HW-B and NX54 hardware.
+`H3C-MAGIC-NSS.yml` is deliberately **manual-only** for now. HW-B has passed
+real-hardware validation (above), but NX54 has not yet; do not add the
+`Auto-Clean` `workflow_run` trigger until both devices have been validated.

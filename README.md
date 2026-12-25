@@ -59,7 +59,8 @@ sched-core/TC/NFQUEUE/veth 模块，仅保留 HomeProxy，并裁剪未使用的 
 避免 QCN6122 5 GHz 启动时出现高阶连续内存分配失败。
 该树按用户要求保留 **Linux 6.18**（`stmmac` + QSDK 14.0 NSS 数据面依赖它），
 并写入非 SNAPSHOT 的版本信息（ImmortalWrt 25.12.2 / `h3c-magic-nss-6.18`）。
-具体取舍见 `docs/h3c-magic-nss.md`。首次真机验证通过前，该工作流只保留
+具体取舍见 `docs/h3c-magic-nss.md`。H3C HW-B 已于 2026-12-25 实机验证通过
+（2.4G/5G Wi-Fi 正常）；NX54 仍待验证，该工作流目前只保留
 `workflow_dispatch`，不接 `Auto-Clean`。镜像大小限制已忽略，代理与
 HTTP/HTTPS Web 控制台同时启用。
 
@@ -81,7 +82,7 @@ IPQ53XX / IPQ95XX 的配置保留但不在矩阵里：稳定版 `v25.12.2` 上
 |---|---|
 | 定时 | `Auto-Clean` 每周二、周五 04:00（北京时间）触发常规构建（含 `PZ-L8`；暂不含 `H3C-MAGIC-NSS`）。每两周一次的 48 小时清理窗口内会同时清空旧 release/tag/artifacts/运行记录；其余定时运行只构建、不清理 |
 | 手动 | Actions → 选工作流 → Run workflow；`WRT-TEST` 可只出配置（`TEST=true`） |
-| 手动（暂定） | Actions → `H3C-MAGIC-NSS` → Run workflow；验证通过后再接入 `Auto-Clean` |
+| 手动（暂定） | Actions → `H3C-MAGIC-NSS` → Run workflow；HW-B 已验证，NX54 验证通过后再接入 `Auto-Clean` |
 | 检查类 CI | 全部在 `kwrum1/dpd-fw`：`ci`（编译 BPF/dpdctl）、`upstream`（补丁锚点）、`sdk`（出四个 apk）、`einat`、`honk-core` |
 
 ## 目录
