@@ -27,7 +27,7 @@ HTTPS(443)，首次启动自动生成自签证书。
 | `QCA-PPE` | `IPQ60XX` / `IPQ807X`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 内核 flowtable / PPE | 原版包、原版 honk |
 | `QCA-NSS` | 同上四个配置 | `immortalwrt/immortalwrt@v25.12.2` + NSS overlay | `qca-nss-drv` / ECM（QSDK 12.5）+ Wi-Fi NSS | 内核 6.12 补丁 + `qosmio/nss-packages` + mac80211/ath11k Wi-Fi NSS 卸载补丁；NSS 驱动与 Wi-Fi 卸载生效 |
 | `PZ-L8` | `PZ-L8` | `immortalwrt/immortalwrt@v25.12.2` + `mufeng05` NSS | QSDK 14.0 NSS / ECM | 板级支持来自 `mufeng05/openwrt-cmcc-pz-l8-nss`；HomeProxy + sing-box + luci-light，已移除 honk；无 zram，裁剪未使用 USB/automount/ext4 等模块 |
-| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1`（仅 HomeProxy，已移除 honk）+ NX54 `h3c_magic-nx54`（honk + HomeProxy + 精简 geo）；无 zram，HW-B 裁剪未使用 USB 与 ext4 模块；**目前仅手动触发** |
+| `H3C-MAGIC-NSS` | `H3C-MAGIC-NSS` | `FlyFish-go/H3C-Magic-NSS`（固定 commit，Linux 6.18） | stmmac + QSDK 14.0 NSS / ECM | HW-B `h3c_magic-rc3000-v1`（仅 HomeProxy，已移除 honk）+ NX54 `h3c_magic-nx54`（honk + HomeProxy + 精简 geo）；无 zram，HW-B 裁剪未使用 USB 与 ext4 模块；内核层已准备 Dae 所需 BPF/TC/cgroup/netns 能力（不打包用户态 dae）；**目前仅手动触发** |
 | `MTK-ALL` | `MEDIATEK`（WIFI-YES/NO） | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk |
 | `RASPBERRYPI` | `RASPBERRYPI-3` / `-4` / `-5` | `immortalwrt/immortalwrt@v25.12.2` | 原版 | 原版包、原版 honk；手动运行时可单选型号 |
 | `ROCKCHIP` | `ROCKCHIP` | `immortalwrt/immortalwrt@v25.12.2` | DPD TC/eBPF + einat + honk p1 core | 与 X86 同一套 eBPF 栈；Linux 6.12 + U-Boot 2025.10；含 NSY G68-PLUS |
@@ -53,8 +53,11 @@ LuCI 轻量组件和必要的 NSS/WiFi 包；不安装 honk 和 zram，并移除
 （`h3c_magic-rc3000-v1`）和 NX54（`h3c_magic-nx54`），并由
 `Scripts/apply-h3c-magic.sh` 为 NX54 加入 honk + HomeProxy + CN/private 版
 geoip；256 MB HW-B 移除 honk、luci-app-honk、v2ray-geodata 及 honk 独占的
-sched-core/TC/NFQUEUE/veth 模块，仅保留 HomeProxy，并裁剪未使用的 USB
-主机控制器和 ext4；同时启用 ath11k 256M NSS 分配配置，把 WBM link 描述符
+NFQUEUE 模块，仅保留 HomeProxy，并裁剪未使用的 USB 主机控制器和 ext4；
+同时为运行 Dae 准备内核层：启用 BPF/BPF_STREAM_PARSER、TC/clsact、
+cgroup/cgroup-BPF、netns、kprobes、BTF、NETKIT 以及
+sched-core/sched-bpf/veth 模块（不打包用户态 dae），并启用 ath11k 256M
+NSS 分配配置，把 WBM link 描述符
 池改为 32 KiB banks、NSS TX 描述符池改为 40 KiB chunks 并启用回收重试，
 避免 QCN6122 5 GHz 启动时出现高阶连续内存分配失败。
 该树按用户要求保留 **Linux 6.18**（`stmmac` + QSDK 14.0 NSS 数据面依赖它），

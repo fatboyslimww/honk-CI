@@ -58,6 +58,17 @@ for sym in \
 	CONFIG_PACKAGE_kmod-sched-core=y \
 	CONFIG_PACKAGE_kmod-sched-bpf=y \
 	CONFIG_PACKAGE_kmod-veth=y \
+	CONFIG_KERNEL_NAMESPACES=y \
+	CONFIG_KERNEL_NET_NS=y \
+	CONFIG_KERNEL_CGROUPS=y \
+	CONFIG_KERNEL_CGROUP_BPF=y \
+	CONFIG_KERNEL_KALLSYMS=y \
+	CONFIG_KERNEL_KPROBES=y \
+	CONFIG_KERNEL_BPF_EVENTS=y \
+	CONFIG_KERNEL_DEBUG_INFO=y \
+	CONFIG_KERNEL_DEBUG_INFO_BTF=y \
+	'# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set' \
+	CONFIG_KERNEL_XDP_SOCKETS=y \
 	CONFIG_PACKAGE_uhttpd=y \
 	CONFIG_PACKAGE_uhttpd-mod-ubus=y \
 	CONFIG_PACKAGE_libustream-mbedtls=y \
@@ -99,4 +110,4 @@ if [ "$fail" != 0 ]; then
 	exit 1
 fi
 
-echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, honk + homeproxy, no zram OK"
+echo "verify-h3c-magic-config: HW-B + NX54, NSS 12.2/LOW, honk + homeproxy, Dae kernel prereqs, no zram OK"

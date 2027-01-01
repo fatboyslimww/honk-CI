@@ -114,7 +114,21 @@ jobs:
           grep -Fq -- '-coreutils -coreutils-stat -curl -libcurl4' target/linux/qualcommax/image/ipq50xx.mk
           grep -Fq -- '-sqlite3-cli -libsqlite3-0 -ucode-mod-socket' target/linux/qualcommax/image/ipq50xx.mk
           grep -Fq -- '-kmod-nft-queue -kmod-nfnetlink-queue' target/linux/qualcommax/image/ipq50xx.mk
-          grep -Fq -- '-kmod-sched-core -kmod-sched-bpf -kmod-veth' target/linux/qualcommax/image/ipq50xx.mk
+          ! grep -Fq -- '-kmod-sched-core' target/linux/qualcommax/image/ipq50xx.mk
+          grep -qx 'CONFIG_KERNEL_NAMESPACES=y' .config
+          grep -qx 'CONFIG_KERNEL_NET_NS=y' .config
+          grep -qx 'CONFIG_KERNEL_CGROUPS=y' .config
+          grep -qx 'CONFIG_KERNEL_CGROUP_BPF=y' .config
+          grep -qx 'CONFIG_KERNEL_KALLSYMS=y' .config
+          grep -qx 'CONFIG_KERNEL_KPROBES=y' .config
+          grep -qx 'CONFIG_KERNEL_BPF_EVENTS=y' .config
+          grep -qx 'CONFIG_PACKAGE_kmod-sched-core=y' .config
+          grep -qx 'CONFIG_PACKAGE_kmod-sched-bpf=y' .config
+          grep -qx 'CONFIG_PACKAGE_kmod-veth=y' .config
+          grep -qxF 'CONFIG_BPF_STREAM_PARSER=y' target/linux/qualcommax/config-6.18
+          grep -qxF 'CONFIG_KPROBE_EVENTS=y' target/linux/qualcommax/config-6.18
+          grep -qxF 'CONFIG_NET_CLS_ACT=y' target/linux/qualcommax/config-6.18
+          grep -qxF 'CONFIG_NETKIT=y' target/linux/qualcommax/config-6.18
           test -x files/etc/uci-defaults/luci-homeproxy-features
           test -f files/etc/homeproxy/scripts/singbox_features.uc
           grep -q 'getSingBoxFeatures' package/homeproxy/root/usr/share/rpcd/ucode/luci.homeproxy
@@ -223,8 +237,9 @@ jobs:
           ath11k_256m     link-desc 32 KiB banks and NSS TX-desc 40 KiB chunks; NSS 256M alloc profile enabled
           honk_lowmem     NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
           zram            removed (not installed)
-          hw_b_plugins    honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed
+          hw_b_plugins    honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue removed
           hw_b_modules    USB host stack (xhci-hcd/dwc3) + ext4 kmods excluded
+          dae_kernel      BPF/TC/clsact/cgroup/namespaces/kprobes/BTF/NETKIT/veth ready (userspace dae not bundled)
           built_at        $(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
           install -m 0644 "$GITHUB_WORKSPACE/Config/H3C-MAGIC-NSS.txt" \
@@ -292,13 +307,6 @@ jobs:
             '/usr/libexec/stat-coreutils' \
             '/etc/modules.d/nft-queue' \
             '/etc/modules.d/nfnetlink-queue' \
-            '/etc/modules.d/70-sched-core' \
-            '/etc/modules.d/72-sched-bpf' \
-            '/etc/modules.d/30-veth' \
-            '/lib/modules/.*/act_bpf\.ko' \
-            '/lib/modules/.*/cls_bpf\.ko' \
-            '/lib/modules/.*/sch_htb\.ko' \
-            '/lib/modules/.*/veth\.ko' \
             '/lib/modules/.*/nfnetlink_queue\.ko' \
             '/lib/modules/.*/nft_queue\.ko' \
             '/lib/modules/.*/xhci-hcd\.ko' \
@@ -320,7 +328,67 @@ jobs:
               exit 1
             fi
           done
-          echo "HW-B rootfs: honk/v2ray, honk-only kmods (incl. sched-core), USB host stack and ext4 absent"
+          for pat in \
+            '/etc/modules.d/70-sched-core' \
+            '/etc/modules.d/72-sched-bpf' \
+            '/etc/modules.d/30-veth' \
+            '/lib/modules/.*/sch_ingress\.ko' \
+            '/lib/modules/.*/cls_bpf\.ko' \
+            '/lib/modules/.*/act_bpf\.ko' \
+            '/lib/modules/.*/veth\.ko'; do
+            if ! printf '%s\n' "$LIST" | grep -Eq "$pat"; then
+              echo "!! HW-B rootfs missing Dae prerequisite $pat" >&2
+              exit 1
+            fi
+          done
+          echo "HW-B rootfs: honk/v2ray and USB/ext4 absent; Dae TC/BPF/veth modules present"
+
+      - name: Verify Dae kernel prerequisites
+        if: ${{ success() && !inputs.TEST }}
+        run: |
+          set -eu
+          KCFG=$(find "$GITHUB_WORKSPACE/openwrt/build_dir" \
+            -type f -path '*/linux-qualcommax_ipq50xx/linux-6.18*/.config' -print -quit)
+          [ -n "$KCFG" ] && [ -f "$KCFG" ] || {
+            echo "!! kernel .config not found under build_dir" >&2
+            exit 1
+          }
+          echo "kernel config: $KCFG"
+          missing=0
+          for sym in \
+            CONFIG_BPF=y \
+            CONFIG_BPF_SYSCALL=y \
+            CONFIG_BPF_JIT=y \
+            CONFIG_BPF_STREAM_PARSER=y \
+            CONFIG_CGROUPS=y \
+            CONFIG_CGROUP_BPF=y \
+            CONFIG_NAMESPACES=y \
+            CONFIG_NET_NS=y \
+            CONFIG_KALLSYMS=y \
+            CONFIG_KPROBES=y \
+            CONFIG_KPROBE_EVENTS=y \
+            CONFIG_BPF_EVENTS=y \
+            CONFIG_NET_INGRESS=y \
+            CONFIG_NET_EGRESS=y \
+            CONFIG_NET_CLS_ACT=y \
+            CONFIG_NETKIT=y \
+            CONFIG_DEBUG_INFO=y \
+            CONFIG_DEBUG_INFO_BTF=y; do
+            grep -qxF "$sym" "$KCFG" ||
+              { echo "!! Dae kernel requirement missing: $sym" >&2; missing=1; }
+          done
+          for sym in \
+            CONFIG_NET_SCH_INGRESS \
+            CONFIG_NET_CLS_BPF \
+            CONFIG_NET_ACT_BPF \
+            CONFIG_VETH; do
+            grep -Eq "^${sym}=[my]$" "$KCFG" ||
+              { echo "!! Dae kernel module missing: $sym" >&2; missing=1; }
+          done
+          grep -qxF '# CONFIG_DEBUG_INFO_REDUCED is not set' "$KCFG" ||
+            { echo "!! kernel config has DEBUG_INFO_REDUCED enabled" >&2; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "Dae kernel prerequisites OK (BPF/TC/clsact/cgroup/netns/kprobes/BTF/NETKIT/veth)"
 
       - name: Collect config-only artifact
         if: ${{ inputs.TEST }}
@@ -375,7 +443,8 @@ jobs:
             HomeProxy：sing-box 确认稳定运行后才启用 DNS/TPROXY 劫持，崩溃循环时不再黑洞 DNS/TCP
             GeoIP：CN/private 子集（约 236 KiB，移除 feed 符号链接覆盖）
             Wi-Fi：ath11k 256M 配置将 WBM link 描述符池缩至 8192 并改为 32 KiB banks，NSS TX 描述符改为 40 KiB chunks 并允许回收重试，避免 5 GHz QCN6122 启动时高阶连续内存分配失败
-            honk：NX54 使用 preconnect 0 / dials 32；HW-B 移除 honk/luci-app-honk 及独占依赖（v2ray-geodata、TC/NFQUEUE/veth、curl/sqlite3/coreutils）
+            honk：NX54 使用 preconnect 0 / dials 32；HW-B 移除 honk/luci-app-honk 及独占依赖（v2ray-geodata、NFQUEUE、curl/sqlite3/coreutils）
+            Dae：内核层已启用 BPF/TC(clsact)/cgroup/netns/kprobes/BTF/NETKIT/veth（不打包用户态 dae）
             内存：不安装 zram；HW-B 移除闲置 USB 主机控制器（xhci-hcd/dwc3）与 ext4 内核模块
             配置：H3C-MAGIC-NSS
 

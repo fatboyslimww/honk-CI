@@ -63,7 +63,9 @@ CONFIG_PACKAGE_px5g-mbedtls=y
 
 # NX54 ships honk + HomeProxy (enable only one at a time). The 256 MB HW-B
 # device profile removes honk, luci-app-honk, v2ray-geodata and the honk-only
-# nft-queue/sched-core/sched-bpf/veth modules, leaving HomeProxy + sing-box only.
+# nft-queue/nfnetlink-queue modules, leaving HomeProxy + sing-box only.
+# kmod-sched-core/kmod-sched-bpf/kmod-veth are kept on both devices for the
+# Dae kernel-layer prerequisites below.
 # Scripts/apply-h3c-magic.sh patches v2ray-geoip to the much smaller
 # geoip-only-cn-private.dat for NX54: the full global geoip.dat is 23 MiB.
 CONFIG_PACKAGE_honk=y
@@ -77,13 +79,26 @@ CONFIG_PACKAGE_v2ray-geoip=y
 CONFIG_PACKAGE_v2ray-geosite=y
 CONFIG_PACKAGE_kmod-nft-tproxy=y
 
-# Honk runtime (NX54 only; HW-B strips the honk-only entries below).
+# Honk runtime (NX54 only; HW-B strips kmod-nft-queue below).
 CONFIG_PACKAGE_kmod-nft-queue=y
+
+# Dae kernel-layer prerequisites (userspace dae is intentionally not bundled).
+# BPF/BPF_SYSCALL/BPF_JIT and NET_INGRESS/NET_EGRESS already come from the
+# generic/qualcommax kernel configs; the apply script also sets the
+# non-KERNEL_* options BPF_STREAM_PARSER, KPROBE_EVENTS, NET_CLS_ACT and
+# NETKIT in target/linux/qualcommax/config-6.18. kmod-sched-core provides
+# NET_SCH_INGRESS + NET_CLS_ACT, kmod-sched-bpf provides NET_CLS_BPF/
+# NET_ACT_BPF, and kmod-veth supplies the fallback dae0/dae0peer pair.
 CONFIG_PACKAGE_kmod-sched-core=y
 CONFIG_PACKAGE_kmod-sched-bpf=y
 CONFIG_PACKAGE_kmod-veth=y
-CONFIG_KERNEL_BPF_EVENTS=y
+CONFIG_KERNEL_NAMESPACES=y
+CONFIG_KERNEL_NET_NS=y
+CONFIG_KERNEL_CGROUPS=y
 CONFIG_KERNEL_CGROUP_BPF=y
+CONFIG_KERNEL_KALLSYMS=y
+CONFIG_KERNEL_KPROBES=y
+CONFIG_KERNEL_BPF_EVENTS=y
 CONFIG_KERNEL_DEBUG_INFO=y
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
 # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set

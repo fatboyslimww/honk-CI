@@ -15,6 +15,7 @@
 #   * luci-app-homeproxy (immortalwrt/homeproxy, sing-box frontend)
 #   * v2ray-geoip/geosite, with geoip reduced to CN/private (NX54 honk)
 #   * 256 MB safeguards (no zram; HW-B drops honk and unused USB/ext4 modules)
+#   * kernel-layer Dae eBPF/TC/cgroup/namespace prerequisites (no userspace dae)
 #   * HomeProxy sing-box feature-probe cache (avoids first-page RPC timeout)
 #
 # H3C-Magic-NSS is pinned to Linux 6.18: the stmmac + QSDK 14.0 NSS dataplane
@@ -170,6 +171,67 @@ grep -Fq 'max_alloc = 40 * 1024' \
 say "ath11k: 256M profile uses 32 KiB link-desc banks and 40 KiB NSS TX-desc chunks"
 
 #=============================================================================
+# Dae kernel-layer prerequisites (userspace dae is not bundled)
+#=============================================================================
+# BPF/BPF_SYSCALL/BPF_JIT, NET_SCHED/NET_CLS, NET_INGRESS/NET_EGRESS and
+# DEBUG_INFO already come from the generic/qualcommax kernel configs. Add the
+# non-KERNEL_* symbols required by dae and assert the base ones remain.
+H3C_QCA_KCFG="$TREE/target/linux/qualcommax/config-6.18"
+H3C_GENERIC_KCFG="$TREE/target/linux/generic/config-6.18"
+[ -f "$H3C_QCA_KCFG" ] || die "missing qualcommax kernel config: $H3C_QCA_KCFG"
+[ -f "$H3C_GENERIC_KCFG" ] || die "missing generic kernel config: $H3C_GENERIC_KCFG"
+
+for sym in \
+	CONFIG_NET_INGRESS=y \
+	CONFIG_NET_EGRESS=y \
+	CONFIG_DEBUG_INFO=y; do
+	grep -qxF "$sym" "$H3C_QCA_KCFG" ||
+		die "qualcommax kernel config lost Dae requirement: $sym"
+done
+for sym in \
+	CONFIG_BPF=y \
+	CONFIG_BPF_SYSCALL=y \
+	CONFIG_BPF_JIT=y \
+	CONFIG_NET_SCHED=y \
+	CONFIG_NET_CLS=y; do
+	grep -qxF "$sym" "$H3C_GENERIC_KCFG" ||
+		die "generic kernel config lost Dae requirement: $sym"
+done
+
+python3 - "$H3C_QCA_KCFG" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    original = f.read()
+text = original
+
+for symbol in (
+    "CONFIG_BPF_STREAM_PARSER",
+    "CONFIG_KPROBE_EVENTS",
+    "CONFIG_NET_CLS_ACT",
+    "CONFIG_NETKIT",
+):
+    line = symbol + "=y"
+    pattern = re.compile(r"(?m)^(?:# )?" + re.escape(symbol) + r"(?: is not set|=.*)$")
+    if pattern.search(text):
+        text = pattern.sub(line, text, count=1)
+    else:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += line + "\n"
+
+if text != original:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("H3C kernel: Dae prerequisites added to qualcommax config-6.18")
+else:
+    print("H3C kernel: Dae prerequisites already present")
+PY
+say "kernel: Dae prerequisites ready (BPF/TC/clsact/cgroups/netns/kprobes/BTF/NETKIT + sched-core/sched-bpf/veth)"
+
+#=============================================================================
 # H3C HW-B (256 MB): remove honk and unused USB/ext4 kernel modules
 #=============================================================================
 # ipq5018.dtsi keeps usb@8af8800 disabled and neither H3C board has a USB
@@ -177,7 +239,8 @@ say "ath11k: 256M profile uses 32 KiB link-desc banks and 40 KiB NSS TX-desc chu
 # /etc/modules.d autoloads xhci-hcd and dwc3. HW-B is the 256 MB variant, so
 # remove the USB host stack and the auto-loaded ext4 stack (rootfs/overlay are
 # squashfs/UBIFS) from its per-device rootfs. It also removes honk plus its
-# exclusive geo/TC/NFQUEUE packages; NX54 remains the only honk target.
+# exclusive geo/NFQUEUE packages; the TC/BPF/veth modules stay for the Dae
+# kernel prerequisites above, and NX54 remains the only honk target.
 H3C_IMAGE_MK="$TREE/target/linux/qualcommax/image/ipq50xx.mk"
 [ -f "$H3C_IMAGE_MK" ] || die "missing H3C image makefile: $H3C_IMAGE_MK"
 python3 - "$H3C_IMAGE_MK" <<'PY'
@@ -185,11 +248,6 @@ import sys
 
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
-
-marker = "# HW-B (256 MB): HomeProxy only; honk and its exclusive packages are"
-if marker in text and "-honk -luci-app-honk" in text:
-    print("H3C image: HW-B honk/USB/ext4 pruning already present")
-    raise SystemExit(0)
 
 old = (
     "\tDEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \\\n"
@@ -199,9 +257,9 @@ old = (
     "TARGET_DEVICES += h3c_magic-rc3000-v1\n"
 )
 new = (
-    "\t# HW-B (256 MB): HomeProxy only; honk and its exclusive packages are\n"
-    "\t# removed, as are the unused USB host and ext4 stacks (no USB port;\n"
-    "\t# rootfs/overlay are squashfs/UBIFS).\n"
+    "\t# HW-B (256 MB): HomeProxy only + Dae kernel prerequisites; honk and its\n"
+    "\t# exclusive packages are removed, as are the unused USB host and ext4\n"
+    "\t# stacks (no USB port; rootfs/overlay are squashfs/UBIFS).\n"
     "\tDEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \\\n"
     "\t\tipq-wifi-h3c_magic-rc3000-v1 \\\n"
     "\t\tkmod-dsa-rtl8365mb \\\n"
@@ -209,21 +267,40 @@ new = (
     "\t\t-coreutils -coreutils-stat -curl -libcurl4 \\\n"
     "\t\t-sqlite3-cli -libsqlite3-0 -ucode-mod-socket \\\n"
     "\t\t-kmod-nft-queue -kmod-nfnetlink-queue \\\n"
-    "\t\t-kmod-sched-core -kmod-sched-bpf -kmod-veth \\\n"
     "\t\t-kmod-usb3 -kmod-usb-dwc3 -kmod-usb-dwc3-qcom \\\n"
     "\t\t-kmod-usb-xhci-hcd -kmod-usb-roles -kmod-usb-core -kmod-usb-common \\\n"
     "\t\t-kmod-fs-ext4\n"
     "endef\n"
     "TARGET_DEVICES += h3c_magic-rc3000-v1\n"
 )
-if old not in text:
+old_prune_line = "\t\t-kmod-sched-core -kmod-sched-bpf -kmod-veth \\\n"
+old_comment = (
+    "\t# HW-B (256 MB): HomeProxy only; honk and its exclusive packages are\n"
+    "\t# removed, as are the unused USB host and ext4 stacks (no USB port;\n"
+    "\t# rootfs/overlay are squashfs/UBIFS).\n"
+)
+new_comment = (
+    "\t# HW-B (256 MB): HomeProxy only + Dae kernel prerequisites; honk and its\n"
+    "\t# exclusive packages are removed, as are the unused USB host and ext4\n"
+    "\t# stacks (no USB port; rootfs/overlay are squashfs/UBIFS).\n"
+)
+
+if old in text:
+    text = text.replace(old, new, 1)
+    print("H3C image: HW-B honk/USB/ext4 pruning applied; Dae TC/BPF/veth retained")
+elif old_prune_line in text:
+    text = text.replace(old_prune_line, "", 1)
+    text = text.replace(old_comment, new_comment, 1)
+    print("H3C image: HW-B pruning updated to retain Dae TC/BPF/veth modules")
+elif "-honk -luci-app-honk" in text and "-kmod-sched-core" not in text:
+    print("H3C image: HW-B honk/USB/ext4 pruning already present (Dae modules retained)")
+    raise SystemExit(0)
+else:
     raise SystemExit("H3C image: h3c_magic-rc3000-v1 DEVICE_PACKAGES anchor not found")
 
-text = text.replace(old, new, 1)
 open(path, "w", encoding="utf-8").write(text)
-print("H3C image: HW-B honk, USB host stack and ext4 modules excluded")
 PY
-say "HW-B: removed honk/luci-app-honk + honk-only kmods; excluded USB/ext4 kmods"
+say "HW-B: removed honk + honk-only nft-queue; retained Dae sched/BPF/veth; excluded USB/ext4 kmods"
 
 # The stock v2ray-geoip package installs the global geoip.dat (23 MiB in the
 # current v2fly release). NX54 (45.25 MiB rootfs slot) also carries honk-core;
@@ -872,8 +949,9 @@ geoip_dataset  geoip-only-cn-private (~236 KiB; local override active, feed syml
 ath11k_256m    link-desc 32 KiB banks and NSS TX-desc 40 KiB chunks; NSS 256M alloc profile enabled
 honk_lowmem    NX54 honk: preconnect=0, max_concurrent_dials=32; HW-B removes honk
 zram           removed (not installed)
-hw_b_plugins   honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue/sched-core/sched-bpf/veth removed
+hw_b_plugins   honk + luci-app-honk + v2ray-geodata + curl/sqlite3/coreutils + nft-queue/nfnetlink-queue removed
 hw_b_modules    USB host stack (xhci-hcd/dwc3) + ext4 kernel modules excluded
+dae_kernel      BPF/TC/clsact/cgroup/namespaces/kprobes/BTF/NETKIT/veth ready (userspace dae not bundled)
 devices        h3c_magic-rc3000-v1 h3c_magic-nx54
 EOF
 

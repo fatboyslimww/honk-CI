@@ -33,7 +33,7 @@ The repository therefore follows the PZ-L8 model:
 FlyFish-go/H3C-Magic-NSS@h3c-magic (pinned commit)
   + Config/H3C-MAGIC-NSS.txt
   + NX54: honk / luci-app-honk + HomeProxy + sing-box
-  + HW-B: HomeProxy + sing-box (honk, v2ray-geodata and honk-only kmods removed)
+  + HW-B: HomeProxy + sing-box + Dae kernel prerequisites (honk and v2ray-geodata removed)
   + v2ray-geoip / v2ray-geosite for NX54 (geoip reduced to CN/private)
   + 256 MB module pruning (no zram; no unused USB/ext4 stacks)
   + ath11k 256M: 32 KiB link-desc banks + 40 KiB NSS TX-desc chunks
@@ -55,10 +55,20 @@ copy of the H3C tree in this repository.
 - `honk` + `luci-app-honk` come from `kenzok8/openwrt-honk` and are installed
   for NX54 only. The 256 MB HW-B device profile removes `honk`,
   `luci-app-honk`, `v2ray-geoip`, `v2ray-geosite` and the honk-only
-  `kmod-nft-queue` / `kmod-sched-core` / `kmod-sched-bpf` / `kmod-veth`
-  packages, along with their honk-only userspace dependencies (`curl`,
-  `sqlite3`, `coreutils-stat`, `ucode-mod-socket`) and auto-loaded
-  `kmod-nfnetlink-queue`, so HW-B carries HomeProxy + sing-box only.
+  `kmod-nft-queue`/`kmod-nfnetlink-queue` packages, along with honk-only
+  userspace dependencies (`curl`, `sqlite3`, `coreutils-stat`,
+  `ucode-mod-socket`). `kmod-sched-core` / `kmod-sched-bpf` / `kmod-veth`
+  remain installed on both devices for the Dae kernel prerequisites below.
+- Dae kernel-layer preparation (the userspace `dae` package is intentionally
+  not bundled): the Linux 6.18 kernel enables `BPF`, `BPF_SYSCALL`, `BPF_JIT`,
+  `BPF_STREAM_PARSER`, `CGROUPS`, `CGROUP_BPF`, `NAMESPACES`, `NET_NS`,
+  `KALLSYMS`, `KPROBES`, `KPROBE_EVENTS`, `BPF_EVENTS`, `NET_INGRESS`, `NET_EGRESS`,
+  `NET_CLS_ACT`, `NETKIT`, `DEBUG_INFO` and `DEBUG_INFO_BTF` (with
+  `DEBUG_INFO_REDUCED` disabled). `kmod-sched-core` provides
+  `NET_SCH_INGRESS`/`NET_CLS_ACT`, `kmod-sched-bpf` provides
+  `NET_CLS_BPF`/`NET_ACT_BPF`, and `kmod-veth` provides the `veth` fallback;
+  `NETKIT=y` lets dae use its preferred netkit `dae0`/`dae0peer` pair on Linux
+  6.18, falling back to veth if needed.
 - `luci-app-homeproxy` comes from `immortalwrt/homeproxy`; its runtime
   `sing-box` package comes from the H3C tree's normal packages feed. NX54 has
   both honk and HomeProxy, but only one transparent-proxy frontend should be
